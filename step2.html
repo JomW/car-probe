@@ -1,0 +1,286 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>车机边界测试 · 第二步</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: rgba(255,255,255,.15); }
+  body { margin: 0; background: #0f1115; color: #e8e8e8; font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; font-size: 18px; line-height: 1.5; }
+  header { padding: 14px 18px 10px; border-bottom: 1px solid #2a2f3a; position: sticky; top: 0; background: #0f1115f5; z-index: 5; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  h2 { font-size: 20px; margin: 0 0 10px; color: #9fd3ff; }
+  main { padding: 14px 18px 40px; max-width: 1180px; }
+  section { margin-bottom: 20px; padding: 14px; background: #161a22; border: 1px solid #262d3a; border-radius: 10px; }
+  .status { font-size: 15px; color: #9aa4b2; }
+  .tip { font-size: 14px; color: #9aa4b2; margin: 0 0 10px; }
+  pre { margin: 0; padding: 10px; background: #0b0d11; border: 1px solid #262d3a; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 13px; line-height: 1.45; max-height: 320px; overflow: auto; }
+  textarea { width: 100%; min-height: 80px; background: #0b0d11; color: #e8e8e8; border: 1px solid #333c4d; border-radius: 6px; padding: 10px; font-size: 16px; }
+  .row { padding: 10px 0; border-bottom: 1px solid #222834; }
+  .row:last-child { border-bottom: 0; }
+  .rowhead { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  .lbl { font-weight: 600; }
+  code { font-size: 13px; color: #9aa4b2; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+  .rowctl { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 48px; padding: 8px 20px; border-radius: 8px; border: 1px solid #3a5f86; background: #1d4e7a; color: #fff; font-size: 18px; text-decoration: none; cursor: pointer; font-family: inherit; }
+  .btn:active { background: #2a6aa3; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { min-height: 36px; padding: 4px 12px; border-radius: 16px; border: 1px solid #3a4252; background: #202633; color: #c9d1dd; font-size: 14px; font-family: inherit; cursor: pointer; }
+  .chip.on { background: #2e7d32; border-color: #43a047; color: #fff; }
+  .mark { color: #ffd479; font-size: 14px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>车机边界测试 · 第二步</h1>
+  <div id="status" class="status">正在准备…</div>
+</header>
+<main>
+  <section>
+    <h2>① 自动：WPS JS 桥接口清单</h2>
+    <p class="tip">打开即自动抓取并回传，无需操作。</p>
+    <pre id="bridgeSummary">探测中…</pre>
+  </section>
+
+  <section>
+    <h2>② 先测下载（重点）</h2>
+    <p class="tip">点「测试」后看车机有没有下载提示 / 通知 / 保存路径；回来后点一下对应结果（绿=已记录）。</p>
+    <div id="downloads"></div>
+  </section>
+
+  <section>
+    <h2>③ 协议 / 跳转</h2>
+    <p class="tip">同样：跳走了就返回本页，再点对应结果。</p>
+    <div id="links"></div>
+  </section>
+
+  <section>
+    <h2>④ 备注</h2>
+    <textarea id="notes" placeholder="看到的现象、提示文字、下载后的文件名/路径等"></textarea>
+    <div class="rowctl"><button id="sendNotes" class="btn">立即上报备注</button></div>
+  </section>
+</main>
+<script>
+(function () {
+  'use strict';
+  var COLLECTOR = 'https://webhook.site/776d74a6-eb74-4732-80d8-2cb3cad130ed';
+  function $(s) { return document.querySelector(s); }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+  var SID = lsGet('cp_sid');
+  if (!SID) { SID = 'cp' + Math.random().toString(36).slice(2, 9); lsSet('cp_sid', SID); }
+  var state = {};
+  try { state = JSON.parse(lsGet('cp_state_v2') || '{}'); } catch (e) { state = {}; }
+  if (!state.marks) state.marks = {};
+  var sentCount = 0, sentOk = 0, lastSend = '等待上报';
+
+  function saveState() { lsSet('cp_state_v2', JSON.stringify(state)); }
+  function updateStatus() {
+    var el = $('#status');
+    if (!el) return;
+    el.textContent = '会话 ' + SID + ' · 已发送 ' + sentCount + ' 条（成功 ' + sentOk + '）· 上报通道: ' + lastSend + ' · 已记录结果 ' + Object.keys(state.marks).length + ' 项';
+  }
+  function postRecord(body, useBeacon) {
+    if (useBeacon) {
+      try { return navigator.sendBeacon(COLLECTOR, new Blob([body], { type: 'text/plain' })); } catch (e) { return false; }
+    }
+    try {
+      fetch(COLLECTOR, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body, keepalive: true })
+        .then(function (r) {
+          if (r.ok || r.status === 204 || r.type === 'opaque') { sentOk++; lastSend = '正常'; }
+          else { lastSend = 'HTTP ' + r.status; }
+          updateStatus();
+        })
+        .catch(function (e) {
+          lastSend = '失败(' + ((e && e.name) || 'err') + ')';
+          updateStatus();
+          try { navigator.sendBeacon(COLLECTOR, new Blob([body], { type: 'text/plain' })); } catch (e2) {}
+        });
+      return true;
+    } catch (e) { lastSend = '异常'; return false; }
+  }
+  function send(kind, payload, useBeacon) {
+    sentCount++;
+    var rec = { sid: SID, kind: kind, ts: Date.now(), href: location.href, ua: navigator.userAgent };
+    if (payload) { for (var k in payload) { if (Object.prototype.hasOwnProperty.call(payload, k)) rec[k] = payload[k]; } }
+    postRecord(JSON.stringify(rec), !!useBeacon);
+    updateStatus();
+    return rec;
+  }
+
+  function describeBridge(name) {
+    var o, out = { name: name };
+    try { o = window[name]; } catch (e) { out.err = 'access ' + e; return out; }
+    out.type = typeof o; out.exists = !!o;
+    if (!o) return out;
+    try { out.tag = Object.prototype.toString.call(o); } catch (e) {}
+    var seen = {};
+    function add(list, src) {
+      if (!list) return;
+      for (var i = 0; i < list.length; i++) { if (!Object.prototype.hasOwnProperty.call(seen, list[i])) seen[list[i]] = src; }
+    }
+    try { add(Object.keys(o), 'key'); } catch (e) {}
+    try { add(Object.getOwnPropertyNames(o), 'own'); } catch (e) {}
+    try { var p = Object.getPrototypeOf(o); if (p) add(Object.getOwnPropertyNames(p), 'proto'); } catch (e) {}
+    try { var arr = []; for (var k in o) { arr.push(k); if (arr.length >= 400) break; } add(arr, 'forin'); } catch (e) {}
+    var methods = [], fields = [], errs = [];
+    var names = Object.keys(seen);
+    for (var j = 0; j < names.length && j < 400; j++) {
+      var nm = names[j], t;
+      try { t = typeof o[nm]; } catch (e) { t = 'ERR'; errs.push(nm + ': ' + e); }
+      if (t === 'function') methods.push(nm);
+      else fields.push(nm + ' (' + t + ')');
+    }
+    out.methods = methods; out.fields = fields; out.getterErrors = errs;
+    return out;
+  }
+
+  function dumpGlobals() {
+    var pat = /kso|wps|kdocs|office|android|bridge|native|miui|xiaomi/i;
+    var res = {};
+    try {
+      Object.keys(window).forEach(function (k) {
+        if (pat.test(k)) { var t = ''; try { t = typeof window[k]; } catch (e) { t = 'ERR'; } res[k] = t; }
+      });
+    } catch (e) {}
+    return res;
+  }
+
+  function summarizeBridge(d) {
+    var L = [];
+    ['wpsAndroidBridge', 'ksointernalaccountnativeandroidapi'].forEach(function (n) {
+      var b = d.bridges[n];
+      if (!b || !b.exists) { L.push(n + ': 不存在'); return; }
+      L.push(n + ' (' + b.type + ')  methods=' + (b.methods ? b.methods.length : 0) + '  fields=' + (b.fields ? b.fields.length : 0));
+      if (b.methods && b.methods.length) L.push('  methods: ' + b.methods.join(', '));
+      if (b.fields && b.fields.length) L.push('  fields: ' + b.fields.slice(0, 50).join(', '));
+      if (b.getterErrors && b.getterErrors.length) L.push('  errors: ' + b.getterErrors.slice(0, 10).join(' | '));
+      L.push('');
+    });
+    L.push('globals: ' + JSON.stringify(d.globals));
+    return L.join('\n');
+  }
+
+  function runBridgeDump() {
+    var dump = { bridges: {}, globals: dumpGlobals() };
+    ['wpsAndroidBridge', 'ksointernalaccountnativeandroidapi'].forEach(function (n) { dump.bridges[n] = describeBridge(n); });
+    state.bridgeDump = dump; saveState();
+    $('#bridgeSummary').textContent = summarizeBridge(dump);
+    send('bridges2', dump);
+    send('load2', { referrer: document.referrer });
+  }
+
+  var OUTCOME = [['none', '无反应'], ['blocked', '有提示/被拦截'], ['opened_page', '打开了页面'], ['opened_app', '打开了应用'], ['other', '其他/不确定']];
+  var MARK_LABEL = { clicked: '已点击，待选结果', none: '无反应', blocked: '有提示/被拦截', opened_page: '打开了页面', opened_app: '打开了应用', other: '其他/不确定' };
+
+  function refreshRow(id) {
+    var row = document.querySelector('[data-id="' + id + '"]');
+    if (!row) return;
+    var m = state.marks[id];
+    var chips = row.querySelectorAll('.chip');
+    for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('on', !!(m && chips[i].dataset.r === m.r));
+    var mk = row.querySelector('.mark');
+    if (mk) mk.textContent = m ? ('已记：' + (MARK_LABEL[m.r] || m.r)) : '未测试';
+  }
+  function setMark(id, r) {
+    state.marks[id] = { r: r, ts: Date.now() };
+    saveState(); refreshRow(id);
+    send('mark', { id: id, r: r });
+  }
+  function buildRow(t, kind) {
+    var row = document.createElement('div');
+    row.className = 'row'; row.dataset.id = t.id;
+    var head = document.createElement('div'); head.className = 'rowhead';
+    var lbl = document.createElement('span'); lbl.className = 'lbl'; lbl.textContent = t.label;
+    var code = document.createElement('code'); code.textContent = t.desc || '';
+    head.appendChild(lbl); head.appendChild(code); row.appendChild(head);
+    var ctl = document.createElement('div'); ctl.className = 'rowctl';
+    var el;
+    if (t.js === 'popup') {
+      el = document.createElement('button'); el.className = 'btn jsbtn'; el.dataset.id = t.id; el.textContent = '测试';
+    } else {
+      el = document.createElement('a'); el.className = kind === 'download' ? 'btn dllink' : 'btn testlink';
+      el.dataset.id = t.id; el.setAttribute('href', t.href); el.textContent = '测试';
+      if (kind === 'download') el.setAttribute('download', t.download || '');
+    }
+    var mk = document.createElement('span'); mk.className = 'mark'; mk.textContent = '未测试';
+    ctl.appendChild(el); ctl.appendChild(mk); row.appendChild(ctl);
+    var chips = document.createElement('div'); chips.className = 'chips';
+    OUTCOME.forEach(function (pair) {
+      var b = document.createElement('button'); b.className = 'chip'; b.dataset.id = t.id; b.dataset.r = pair[0]; b.textContent = pair[1]; chips.appendChild(b);
+    });
+    row.appendChild(chips);
+    return row;
+  }
+
+  var DL_TESTS = [
+    { id: 'dl_rustdesk', label: '下载真 RustDesk APK（arm64，28MB）', desc: 'dl/rustdesk-1.5.5-aarch64-signed.apk', href: 'dl/rustdesk-1.5.5-aarch64-signed.apk' },
+    { id: 'dl_dummy', label: '下载假 .apk（200KB）', desc: 'dl/probe-dummy.apk', href: 'dl/probe-dummy.apk' },
+    { id: 'dl_attach', label: '下载 test.txt（服务器附件）', desc: 'dl/test.txt', href: 'dl/test.txt', download: '' },
+    { id: 'dl_data', label: 'data URL 下载 test.txt', desc: 'data:text/plain + download', href: 'data:text/plain;charset=utf-8,hello%20from%20car%20probe', download: 'probe-test.txt' }
+  ];
+  var LINK_TESTS = [
+    { id: 'intent_settings', label: 'intent:// 打开系统设置', desc: 'intent:#Intent;action=android.settings.SETTINGS;end', href: 'intent:#Intent;action=android.settings.SETTINGS;end' },
+    { id: 'intent_appinfo', label: 'intent:// 应用详情（设置）', desc: 'intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.android.settings;end', href: 'intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.android.settings;end' },
+    { id: 'market_rd', label: 'market:// RustDesk', desc: 'market://details?id=com.carriez.flutter_hbb', href: 'market://details?id=com.carriez.flutter_hbb' },
+    { id: 'appmarket_rd', label: 'appmarket:// RustDesk', desc: 'appmarket://details?id=com.carriez.flutter_hbb', href: 'appmarket://details?id=com.carriez.flutter_hbb' },
+    { id: 'window_open', label: 'window.open 新窗口/标签', desc: "window.open('page2.html?popup=1','_blank')", js: 'popup' },
+    { id: 'page2', label: '普通链接（本页跳转）', desc: 'page2.html', href: 'page2.html' },
+    { id: 'jomwang', label: '我的服务器 HTTPS', desc: 'https://jom.wang/', href: 'https://jom.wang/' },
+    { id: 'file_sdcard', label: 'file:///sdcard/', desc: 'file:///sdcard/', href: 'file:///sdcard/' }
+  ];
+
+  document.addEventListener('click', function (e) {
+    var el = e.target;
+    if (!el || !el.closest) return;
+    var chip = el.closest('.chip');
+    if (chip) { setMark(chip.dataset.id, chip.dataset.r); return; }
+    var pop = el.closest('.jsbtn');
+    if (pop) {
+      var id = pop.dataset.id, w = null;
+      try { w = window.open('page2.html?popup=1', '_blank'); } catch (err) { send('popup', { id: id, ok: false, err: String(err) }); setMark(id, 'blocked'); return; }
+      if (w) { send('popup', { id: id, ok: true }); setMark(id, 'opened_page'); }
+      else { send('popup', { id: id, ok: false, err: 'null' }); setMark(id, 'blocked'); }
+      return;
+    }
+    var link = el.closest('.testlink') || el.closest('.dllink');
+    if (link) {
+      var lid = link.dataset.id;
+      state.marks[lid] = { r: 'clicked', ts: Date.now() };
+      saveState(); refreshRow(lid);
+      send('click', { id: lid, href: link.href, dl: link.getAttribute('download') }, true);
+    }
+  });
+
+  var noteTimer = null;
+  function init() {
+    var dlEl = $('#downloads'), linksEl = $('#links');
+    DL_TESTS.forEach(function (t) { dlEl.appendChild(buildRow(t, 'download')); });
+    LINK_TESTS.forEach(function (t) { linksEl.appendChild(buildRow(t, 'link')); });
+    Object.keys(state.marks).forEach(function (id) { refreshRow(id); });
+    var notes = lsGet('cp_notes') || '';
+    $('#notes').value = notes;
+    $('#notes').addEventListener('input', function () {
+      lsSet('cp_notes', this.value);
+      clearTimeout(noteTimer);
+      var v = this.value;
+      noteTimer = setTimeout(function () { send('notes', { notes: v }); }, 1500);
+    });
+    $('#sendNotes').addEventListener('click', function () { send('notes', { notes: $('#notes').value, final: true }); });
+    updateStatus();
+    runBridgeDump();
+  }
+
+  window.addEventListener('pagehide', function () {
+    saveState();
+    try { navigator.sendBeacon(COLLECTOR, new Blob([JSON.stringify({ sid: SID, kind: 'pagehide', href: location.href, marks: state.marks || {}, ts: Date.now() })], { type: 'text/plain' })); } catch (e) {}
+  });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
+</body>
+</html>
