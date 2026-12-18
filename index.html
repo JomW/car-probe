@@ -1,0 +1,675 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>车机浏览器边界测试 · GitHub Pages</title>
+<style>
+  :root { color-scheme: dark; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: rgba(255,255,255,.15); }
+  body { margin: 0; background: #0f1115; color: #e8e8e8; font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; font-size: 18px; line-height: 1.5; }
+  header { padding: 14px 18px 10px; border-bottom: 1px solid #2a2f3a; position: sticky; top: 0; background: #0f1115f2; z-index: 5; }
+  h1 { margin: 0 0 4px; font-size: 24px; }
+  h2 { font-size: 20px; margin: 0 0 10px; color: #9fd3ff; }
+  main { padding: 14px 18px 40px; max-width: 1180px; }
+  section { margin-bottom: 22px; padding: 14px; background: #161a22; border: 1px solid #262d3a; border-radius: 10px; }
+  .status { font-size: 15px; color: #9aa4b2; }
+  pre { margin: 0; padding: 10px; background: #0b0d11; border: 1px solid #262d3a; border-radius: 6px; white-space: pre-wrap; word-break: break-all; font-size: 14px; line-height: 1.45; }
+  textarea { width: 100%; min-height: 90px; background: #0b0d11; color: #e8e8e8; border: 1px solid #333c4d; border-radius: 6px; padding: 10px; font-size: 16px; }
+  #rawReport { min-height: 160px; font-size: 12px; font-family: ui-monospace, Consolas, monospace; }
+  .row { padding: 10px 0; border-bottom: 1px solid #222834; }
+  .row:last-child { border-bottom: 0; }
+  .rowhead { display: flex; flex-wrap: wrap; gap: 6px 10px; align-items: baseline; }
+  .lbl { font-weight: 600; }
+  code { font-size: 13px; color: #9aa4b2; word-break: break-all; font-family: ui-monospace, Consolas, monospace; }
+  .rowctl { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-top: 6px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; min-height: 46px; padding: 8px 18px; border-radius: 8px; border: 1px solid #3a5f86; background: #1d4e7a; color: #fff; font-size: 17px; text-decoration: none; cursor: pointer; font-family: inherit; }
+  .btn:active { background: #2a6aa3; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+  .chip { min-height: 36px; padding: 4px 12px; border-radius: 16px; border: 1px solid #3a4252; background: #202633; color: #c9d1dd; font-size: 14px; font-family: inherit; cursor: pointer; }
+  .chip.on { background: #2e7d32; border-color: #43a047; color: #fff; }
+  .mark { color: #ffd479; font-size: 14px; }
+  .apires { color: #9fd3ff; font-size: 14px; margin-top: 4px; word-break: break-all; }
+  .tip { font-size: 14px; color: #9aa4b2; margin: 0 0 10px; }
+  .grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 0 26px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>车机浏览器边界测试（GitHub Pages 版）</h1>
+  <div id="status" class="status">正在准备…</div>
+</header>
+<main>
+  <section>
+    <h2>① 自动探测结果</h2>
+    <p class="tip">打开页面后自动执行并回传（GitHub Pages 静态页 → webhook.site 接收端）；不需要操作。顶部状态栏若显示「上报通道: 正常」即为已送达；失败时结果仍显示在本页，可截图发我。<br>GitHub Pages 是 HTTPS，剪贴板 / Service Worker 等安全上下文接口也可用。</p>
+    <pre id="autoSummary">探测中…</pre>
+  </section>
+
+  <section>
+    <h2>② 链接与协议测试</h2>
+    <p class="tip">点「测试」后：<b>跳走了就返回上一页</b>，回来后点一下看到的现象（绿=已记录）。每点一次都会自动上报。</p>
+    <div id="links"></div>
+  </section>
+
+  <section>
+    <h2>③ 下载测试</h2>
+    <p class="tip">依次点一遍，看看哪些会开始下载、下载后能否打开/安装。</p>
+    <div id="downloads"></div>
+  </section>
+
+  <section>
+    <h2>④ 接口 / 能力测试</h2>
+    <p class="tip">点「执行」测试单个接口；有权限弹窗按实际选择即可。</p>
+    <div id="apis"></div>
+  </section>
+
+  <section>
+    <h2>⑤ 备注</h2>
+    <textarea id="notes" placeholder="看到的现象、弹窗文字、下载后的文件名/路径等（可不填，边写边自动上报）"></textarea>
+    <div class="rowctl"><button id="sendNotes" class="btn">立即上报备注</button></div>
+  </section>
+
+  <section>
+    <h2>完整报告（可复制）</h2>
+    <textarea id="rawReport" readonly></textarea>
+    <div class="rowctl"><button id="copyReport" class="btn">复制完整报告</button></div>
+  </section>
+</main>
+<script>
+(function () {
+  'use strict';
+
+  function $(s) { return document.querySelector(s); }
+  function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
+  function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
+
+  var SID = lsGet('cp_sid');
+  if (!SID) { SID = 'cp' + Math.random().toString(36).slice(2, 9); lsSet('cp_sid', SID); }
+
+  var state = {};
+  try { state = JSON.parse(lsGet('cp_state_v2') || '{}'); } catch (e) { state = {}; }
+  if (!state.marks) state.marks = {};
+  if (!state.apiResults) state.apiResults = {};
+
+  var COLLECTOR = 'https://webhook.site/776d74a6-eb74-4732-80d8-2cb3cad130ed';
+  var sentCount = 0, sentOk = 0, lastSend = '等待上报';
+  function saveState() { lsSet('cp_state_v2', JSON.stringify(state)); }
+
+  function updateStatus() {
+    var el = $('#status');
+    if (!el) return;
+    var done = state.autoDone ? '自动探测已上报' : '自动探测中…';
+    el.textContent = '会话 ' + SID + ' · ' + done + ' · 已发送 ' + sentCount + ' 条（成功 ' + sentOk + '）· 上报通道: ' + lastSend + ' · 已记录结果 ' + Object.keys(state.marks).length + ' 项';
+  }
+
+  function postRecord(body, useBeacon) {
+    if (useBeacon) {
+      try { return navigator.sendBeacon(COLLECTOR, new Blob([body], { type: 'text/plain' })); } catch (e) { return false; }
+    }
+    try {
+      fetch(COLLECTOR, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body, keepalive: true })
+        .then(function (r) {
+          if (r.ok || r.status === 204 || r.type === 'opaque') { sentOk++; lastSend = '正常'; }
+          else { lastSend = 'HTTP ' + r.status; }
+          updateStatus();
+        })
+        .catch(function (e) {
+          lastSend = '失败(' + ((e && e.name) || 'err') + ')';
+          updateStatus();
+          try { navigator.sendBeacon(COLLECTOR, new Blob([body], { type: 'text/plain' })); } catch (e2) {}
+        });
+      return true;
+    } catch (e) { lastSend = '异常'; return false; }
+  }
+
+  function send(kind, payload, useBeacon) {
+    sentCount++;
+    var rec = { sid: SID, kind: kind, ts: Date.now(), href: location.href, ua: navigator.userAgent };
+    if (payload) { for (var k in payload) { if (Object.prototype.hasOwnProperty.call(payload, k)) rec[k] = payload[k]; } }
+    postRecord(JSON.stringify(rec), !!useBeacon);
+    updateStatus();
+    return rec;
+  }
+
+  function safe(p) {
+    return Promise.resolve(p).catch(function (e) { return { error: (e && (e.name || 'Error')) + ': ' + (e && e.message || e) }; });
+  }
+
+  function glInfo() {
+    try {
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (!gl) return null;
+      var ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return {
+        version: gl.getParameter(gl.VERSION),
+        vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : '',
+        renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : '',
+        maxTexture: gl.getParameter(gl.MAX_TEXTURE_SIZE)
+      };
+    } catch (e) { return { error: String(e) }; }
+  }
+
+  function detectFeatures() {
+    var f = {};
+    function has(name, fn) { try { f[name] = !!fn(); } catch (e) { f[name] = false; } }
+    has('WebRTC', function () { return window.RTCPeerConnection; });
+    has('WebSocket', function () { return window.WebSocket; });
+    has('WebAssembly', function () { return typeof WebAssembly === 'object'; });
+    has('SharedArrayBuffer', function () { return typeof SharedArrayBuffer === 'function'; });
+    has('ServiceWorker', function () { return 'serviceWorker' in navigator; });
+    has('WebGL', function () { return document.createElement('canvas').getContext('webgl'); });
+    has('WebGL2', function () { return document.createElement('canvas').getContext('webgl2'); });
+    has('WebGPU', function () { return navigator.gpu; });
+    has('WebUSB', function () { return 'usb' in navigator; });
+    has('WebBluetooth', function () { return 'bluetooth' in navigator; });
+    has('WebSerial', function () { return 'serial' in navigator; });
+    has('WebHID', function () { return 'hid' in navigator; });
+    has('WebNFC', function () { return 'nfc' in navigator; });
+    has('Clipboard', function () { return navigator.clipboard; });
+    has('Share', function () { return navigator.share; });
+    has('WakeLock', function () { return 'wakeLock' in navigator; });
+    has('Fullscreen', function () { return document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen; });
+    has('Vibration', function () { return navigator.vibrate; });
+    has('Notification', function () { return window.Notification; });
+    has('Geolocation', function () { return navigator.geolocation; });
+    has('getUserMedia', function () { return navigator.mediaDevices && navigator.mediaDevices.getUserMedia; });
+    has('getDisplayMedia', function () { return navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia; });
+    has('MediaRecorder', function () { return window.MediaRecorder; });
+    has('MediaSource', function () { return window.MediaSource; });
+    has('VideoDecoder', function () { return window.VideoDecoder; });
+    has('SpeechSynthesis', function () { return 'speechSynthesis' in window; });
+    has('SpeechRecognition', function () { return window.SpeechRecognition || window.webkitSpeechRecognition; });
+    has('IndexedDB', function () { return window.indexedDB; });
+    has('LocalStorage', function () { return window.localStorage; });
+    has('BroadcastChannel', function () { return window.BroadcastChannel; });
+    has('PaymentRequest', function () { return window.PaymentRequest; });
+    has('ScreenOrientationLock', function () { return screen.orientation && screen.orientation.lock; });
+    has('DeviceOrientation', function () { return 'DeviceOrientationEvent' in window; });
+    has('ChromeObject', function () { return window.chrome; });
+    has('ChromeRuntime', function () { return window.chrome && window.chrome.runtime; });
+    has('IsSecureContext', function () { return window.isSecureContext; });
+    has('CrossOriginIsolated', function () { return window.crossOriginIsolated; });
+    return f;
+  }
+
+  function bridgeScan() {
+    var pat = /android|jsbridge|bridge|xiaomi|miui|hyperos|wps|native|car|mihome|miservice|jsapi/i;
+    var keys = [];
+    try {
+      var ks = Object.keys(window);
+      for (var i = 0; i < ks.length; i++) {
+        if (pat.test(ks[i])) keys.push(ks[i] + ':' + typeof window[ks[i]]);
+      }
+    } catch (e) {}
+    return keys.slice(0, 80);
+  }
+
+  function codecSupport() {
+    var list = [
+      'video/mp4; codecs="avc1.42E01E"', 'video/mp4; codecs="avc1.640028"',
+      'video/mp4; codecs="hvc1.1.6.L93.B0"', 'video/mp4; codecs="hev1.1.6.L93.B0"',
+      'video/webm; codecs="vp8"', 'video/webm; codecs="vp9"', 'video/webm; codecs="av01.0.05M.08"',
+      'audio/webm; codecs="opus"', 'audio/mp4; codecs="mp4a.40.2"'
+    ];
+    var out = {};
+    try {
+      if (window.MediaSource && MediaSource.isTypeSupported) {
+        for (var i = 0; i < list.length; i++) out[list[i]] = MediaSource.isTypeSupported(list[i]);
+      }
+    } catch (e) { out.error = String(e); }
+    try {
+      if (window.RTCRtpReceiver && RTCRtpReceiver.getCapabilities) {
+        var cap = RTCRtpReceiver.getCapabilities('video');
+        out.rtcVideo = cap ? cap.codecs.slice(0, 20).map(function (c) { return c.mimeType + (c.sdpFmtpLine ? ' ' + c.sdpFmtpLine : ''); }) : [];
+      }
+    } catch (e) {}
+    return out;
+  }
+
+  function rtcTest() {
+    return new Promise(function (resolve) {
+      if (!window.RTCPeerConnection) { resolve({ supported: false }); return; }
+      var res = { supported: true, ok: false };
+      var t0 = performance.now();
+      var done = false;
+      var pc1, pc2;
+      function finish(ok, msg) {
+        if (done) return; done = true;
+        res.ok = ok; res.msg = msg; res.ms = Math.round(performance.now() - t0);
+        try { res.pc1State = pc1.iceConnectionState + '/' + pc1.connectionState; } catch (e) {}
+        try { res.cands = cands; } catch (e) {}
+        try { if (pc1) pc1.close(); } catch (e) {}
+        try { if (pc2) pc2.close(); } catch (e) {}
+        resolve(res);
+      }
+      try {
+        pc1 = new RTCPeerConnection({ iceServers: [] });
+        pc2 = new RTCPeerConnection({ iceServers: [] });
+        var cands = {};
+        pc1.onicecandidate = function (e) {
+          if (e.candidate) {
+            var m = / typ (\w+)/.exec(e.candidate.candidate || '');
+            var tp = m ? m[1] : 'other';
+            cands[tp] = (cands[tp] || 0) + 1;
+            pc2.addIceCandidate(e.candidate).catch(function () {});
+          }
+        };
+        pc2.onicecandidate = function (e) { if (e.candidate) pc1.addIceCandidate(e.candidate).catch(function () {}); };
+        var dc = pc1.createDataChannel('t');
+        dc.onopen = function () { try { dc.send('ping'); } catch (e) {} };
+        pc2.ondatachannel = function (e) { e.channel.onmessage = function (ev) { finish(true, 'dc:' + ev.data); }; };
+        (async function () {
+          var offer = await pc1.createOffer();
+          await pc1.setLocalDescription(offer);
+          await pc2.setRemoteDescription(offer);
+          var ans = await pc2.createAnswer();
+          await pc2.setLocalDescription(ans);
+          await pc1.setRemoteDescription(ans);
+        })().catch(function (e) { finish(false, 'err:' + (e.name || '') + ' ' + (e.message || e)); });
+        setTimeout(function () { finish(false, 'timeout ice=' + pc1.iceConnectionState); }, 6000);
+      } catch (e) { resolve({ supported: true, ok: false, msg: 'throw ' + (e.name || '') + ' ' + (e.message || e) }); }
+    });
+  }
+
+  function wsOne(url) {
+    return new Promise(function (resolve) {
+      var t0 = performance.now(), done = false, ws;
+      function finish(ok, msg) {
+        if (done) return; done = true;
+        resolve({ url: url, ok: ok, msg: msg, ms: Math.round(performance.now() - t0) });
+        try { ws.close(); } catch (e) {}
+      }
+      try { ws = new WebSocket(url); } catch (e) { resolve({ url: url, ok: false, msg: 'throw ' + (e.message || e), ms: 0 }); return; }
+      ws.onopen = function () { try { ws.send('hello-' + SID); } catch (e) {} };
+      ws.onmessage = function (ev) { finish(true, 'reply:' + String(ev.data).slice(0, 80)); };
+      ws.onerror = function () { finish(false, 'error'); };
+      ws.onclose = function (ev) { finish(false, 'close ' + ev.code); };
+      setTimeout(function () { finish(false, 'timeout state=' + ws.readyState); }, 6000);
+    });
+  }
+  function wsTest() {
+    if (!window.WebSocket) return Promise.resolve({ supported: false });
+    var urls = ['wss://echo.websocket.org', 'wss://ws.postman-echo.com/raw'];
+    var attempts = [];
+    function step(i) {
+      if (i >= urls.length) {
+        var anyOk = false;
+        for (var j = 0; j < attempts.length; j++) if (attempts[j].ok) anyOk = true;
+        return Promise.resolve({ supported: true, ok: anyOk, attempts: attempts });
+      }
+      return wsOne(urls[i]).then(function (r) { attempts.push(r); if (r.ok) return { supported: true, ok: true, attempts: attempts }; return step(i + 1); });
+    }
+    return step(0);
+  }
+
+  function measureFps() {
+    return new Promise(function (resolve) {
+      var n = 0, t0 = performance.now(), done = false;
+      function finish() {
+        if (done) return; done = true;
+        var dt = Math.max(1, performance.now() - t0);
+        resolve({ frames: n, ms: Math.round(dt), fps: Math.round(n * 1000 / dt) });
+      }
+      function tick() { n++; if (performance.now() - t0 < 1000) requestAnimationFrame(tick); else finish(); }
+      try { requestAnimationFrame(tick); } catch (e) {}
+      setTimeout(finish, 2500);
+    });
+  }
+
+  function miscInfo() {
+    return (async function () {
+      var out = {};
+      try {
+        if (navigator.storage && navigator.storage.estimate) {
+          var se = await navigator.storage.estimate();
+          out.storage = { quota: se.quota, usage: se.usage };
+        }
+      } catch (e) {}
+      try {
+        if (navigator.getBattery) {
+          var b = await navigator.getBattery();
+          out.battery = { level: b.level, charging: b.charging };
+        }
+      } catch (e) {}
+      try {
+        if (navigator.connection) {
+          var c = navigator.connection;
+          out.net = { type: c.type, effectiveType: c.effectiveType, downlink: c.downlink, rtt: c.rtt, saveData: c.saveData };
+        }
+      } catch (e) {}
+      try {
+        if (navigator.mediaDevices && navigator.mediaDevices.enumerateDevices) {
+          var ds = await navigator.mediaDevices.enumerateDevices();
+          var cnt = {};
+          for (var i = 0; i < ds.length; i++) cnt[ds[i].kind] = (cnt[ds[i].kind] || 0) + 1;
+          out.mediaDevices = cnt;
+        }
+      } catch (e) { out.mediaDevicesErr = String(e.name || e); }
+      try {
+        if (navigator.permissions && navigator.permissions.query) {
+          var names = ['geolocation', 'notifications', 'camera', 'microphone'];
+          out.permissions = {};
+          for (var j = 0; j < names.length; j++) {
+            try { var p = await navigator.permissions.query({ name: names[j] }); out.permissions[names[j]] = p.state; } catch (e2) {}
+          }
+        }
+      } catch (e) {}
+      try {
+        function mq(s) { return matchMedia(s).matches; }
+        out.media = { pointerCoarse: mq('(pointer: coarse)'), hoverNone: mq('(hover: none)'), dark: mq('(prefers-color-scheme: dark)'), standalone: mq('(display-mode: standalone)') };
+      } catch (e) {}
+      return out;
+    })();
+  }
+
+  function speedTest() {
+    var t0 = performance.now();
+    return fetch('dl/1mb.bin?ts=' + Date.now(), { cache: 'no-store' }).then(function (r) {
+      if (!r.ok) throw new Error('http ' + r.status);
+      return r.arrayBuffer();
+    }).then(function (b) {
+      var ms = Math.max(1, performance.now() - t0);
+      return { ok: true, bytes: b.byteLength, ms: Math.round(ms), mbps: Math.round((b.byteLength * 8 / 1000000) / (ms / 1000) * 10) / 10 };
+    });
+  }
+
+  function summarize(r) {
+    if (r.error) return '探测出错: ' + r.error;
+    var f = r.features || {};
+    var on = [], off = [];
+    for (var k in f) { if (Object.prototype.hasOwnProperty.call(f, k)) { if (f[k]) on.push(k); else off.push(k); } }
+    var gl = r.gl || {}, u = r.uach || {};
+    var brands = '';
+    if (Array.isArray(u.brands)) brands = u.brands.map(function (x) { return x.brand + ' ' + x.version; }).join(', ');
+    if (Array.isArray(u.fullVersionList) && u.fullVersionList.length) brands = u.fullVersionList.map(function (x) { return x.brand + ' ' + x.version; }).join(', ');
+    var L = [];
+    L.push('会话 ' + SID + ' · ' + new Date().toLocaleString());
+    L.push('UA: ' + r.ua);
+    L.push('UA-CH: model=' + (u.model || '?') + ' platform=' + (u.platform || '?') + ' ' + (u.platformVersion || '') + (u.architecture ? (' arch=' + u.architecture + '/' + (u.bitness || '')) : '') + (brands ? (' brands=' + brands) : ''));
+    L.push('URL: ' + r.url + '   referrer=' + (r.referrer || '(空)'));
+    L.push('屏幕: ' + r.screen.w + 'x' + r.screen.h + ' dpr=' + r.screen.dpr + ' viewport=' + r.viewport.w + 'x' + r.viewport.h + ' orient=' + r.screen.orient);
+    L.push('WebGL: ' + (gl.renderer || '无') + ' | ' + (gl.vendor || '') + ' | ' + (gl.version || '') + ' | maxTex=' + (gl.maxTexture || ''));
+    L.push('WebRTC 回环: ' + JSON.stringify(r.webrtc));
+    L.push('WebSocket 回环: ' + JSON.stringify(r.ws));
+    L.push('1MB 下载: ' + JSON.stringify(r.speed) + ' · rAF: ' + JSON.stringify(r.fps));
+    L.push('isSecureContext=' + r.secure + '  hardwareConcurrency=' + r.hardwareConcurrency + ' deviceMemory=' + r.deviceMemory + ' maxTouchPoints=' + r.maxTouchPoints);
+    L.push('可用(' + on.length + '): ' + on.join(', '));
+    L.push('不可用(' + off.length + '): ' + off.join(', '));
+    L.push('原生桥候选: ' + ((r.bridges && r.bridges.length) ? r.bridges.join(', ') : '（无）'));
+    L.push('编解码: ' + JSON.stringify(r.codecs));
+    L.push('其它: ' + JSON.stringify(r.misc));
+    return L.join('\n');
+  }
+
+  async function runAuto() {
+    try {
+      var base = {
+        url: location.href, referrer: document.referrer, ua: navigator.userAgent, appVersion: navigator.appVersion,
+        platform: navigator.platform, language: navigator.language, languages: navigator.languages,
+        hardwareConcurrency: navigator.hardwareConcurrency, deviceMemory: navigator.deviceMemory,
+        maxTouchPoints: navigator.maxTouchPoints, cookieEnabled: navigator.cookieEnabled, onLine: navigator.onLine,
+        screen: { w: screen.width, h: screen.height, aw: screen.availWidth, ah: screen.availHeight, dpr: window.devicePixelRatio, colorDepth: screen.colorDepth, orient: (screen.orientation && screen.orientation.type) || '' },
+        viewport: { w: innerWidth, h: innerHeight },
+        tz: (function () { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch (e) { return ''; } })(),
+        gl: glInfo(), features: detectFeatures(), bridges: bridgeScan(), codecs: codecSupport(), secure: window.isSecureContext
+      };
+      try {
+        if (navigator.userAgentData && navigator.userAgentData.getHighEntropyValues) {
+          base.uach = await navigator.userAgentData.getHighEntropyValues(['architecture', 'bitness', 'brands', 'fullVersionList', 'model', 'platform', 'platformVersion', 'uaFullVersion', 'wow64']);
+        }
+      } catch (e) { base.uachErr = String(e); }
+      var results = await Promise.all([safe(rtcTest()), safe(wsTest()), safe(measureFps()), safe(miscInfo()), safe(speedTest())]);
+      var report = Object.assign({}, base, { webrtc: results[0], ws: results[1], fps: results[2], misc: results[3], speed: results[4] });
+      try {
+        var nav = performance.getEntriesByType('navigation')[0];
+        if (nav) report.navTiming = { type: nav.type, dom: Math.round(nav.domContentLoadedEventEnd), load: Math.round(nav.loadEventEnd) };
+      } catch (e) {}
+      report.autoOk = true;
+      state.autoDone = true; state.autoReport = report; saveState();
+      send('auto', { report: report });
+      $('#autoSummary').textContent = summarize(report);
+      $('#rawReport').value = JSON.stringify(report, null, 2);
+      updateStatus();
+    } catch (e) {
+      $('#autoSummary').textContent = '自动探测异常: ' + (e && e.message || e);
+      send('auto_error', { error: String(e && e.stack || e) });
+    }
+  }
+
+  /* ---------------- interactive rows ---------------- */
+
+  var OUTCOME = [['none', '无反应'], ['blocked', '有提示/被拦截'], ['opened_page', '打开了页面'], ['opened_app', '打开了应用'], ['other', '其他/不确定']];
+  var MARK_LABEL = { clicked: '已点击，待选结果', none: '无反应', blocked: '有提示/被拦截', opened_page: '打开了页面', opened_app: '打开了应用', other: '其他/不确定', ok: '成功', fail: '失败' };
+
+  function refreshRow(id) {
+    var row = document.querySelector('[data-id="' + id + '"]');
+    if (!row) return;
+    var m = state.marks[id];
+    var chips = row.querySelectorAll('.chip');
+    for (var i = 0; i < chips.length; i++) chips[i].classList.toggle('on', !!(m && chips[i].dataset.r === m.r));
+    var mk = row.querySelector('.mark');
+    if (mk) mk.textContent = m ? ('已记：' + (MARK_LABEL[m.r] || m.r)) : '未测试';
+  }
+
+  function setMark(id, r) {
+    state.marks[id] = { r: r, ts: Date.now() };
+    saveState();
+    refreshRow(id);
+    send('mark', { id: id, r: r });
+  }
+
+  function buildRow(t, kind) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    row.dataset.id = t.id;
+    var head = document.createElement('div');
+    head.className = 'rowhead';
+    var lbl = document.createElement('span');
+    lbl.className = 'lbl';
+    lbl.textContent = t.label;
+    var code = document.createElement('code');
+    code.textContent = t.desc || '';
+    head.appendChild(lbl); head.appendChild(code); row.appendChild(head);
+    var ctl = document.createElement('div');
+    ctl.className = 'rowctl';
+    var el;
+    if (t.js === 'popup') {
+      el = document.createElement('button');
+      el.className = 'btn jsbtn';
+      el.dataset.id = t.id;
+      el.textContent = '测试';
+    } else {
+      el = document.createElement('a');
+      el.className = (kind === 'download') ? 'btn dllink' : 'btn testlink';
+      el.dataset.id = t.id;
+      var href = (typeof t.make === 'function') ? t.make() : t.href;
+      el.setAttribute('href', href);
+      el.textContent = '测试';
+      if (kind === 'download') el.setAttribute('download', t.download || '');
+    }
+    var mk = document.createElement('span');
+    mk.className = 'mark';
+    mk.textContent = '未测试';
+    ctl.appendChild(el); ctl.appendChild(mk); row.appendChild(ctl);
+    var chips = document.createElement('div');
+    chips.className = 'chips';
+    OUTCOME.forEach(function (pair) {
+      var b = document.createElement('button');
+      b.className = 'chip';
+      b.dataset.id = t.id;
+      b.dataset.r = pair[0];
+      b.textContent = pair[1];
+      chips.appendChild(b);
+    });
+    row.appendChild(chips);
+    return row;
+  }
+
+  var LINK_TESTS = [
+    { id: 'page2', label: '普通链接（本页跳转）', desc: 'page2.html', href: 'page2.html' },
+    { id: 'baidu', label: '外部 HTTPS（百度）', desc: 'https://www.baidu.com', href: 'https://www.baidu.com' },
+    { id: 'jomwang', label: '我的服务器 HTTPS', desc: 'https://jom.wang/', href: 'https://jom.wang/' },
+    { id: 'window_open', label: 'window.open 新窗口/标签', desc: "window.open('/page2.html?popup=1','_blank')", js: 'popup' },
+    { id: 'intent_settings', label: 'intent:// 打开系统设置', desc: 'intent:#Intent;action=android.settings.SETTINGS;end', href: 'intent:#Intent;action=android.settings.SETTINGS;end' },
+    { id: 'intent_appinfo', label: 'intent:// 应用详情（系统设置）', desc: 'intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.android.settings;end', href: 'intent:#Intent;action=android.settings.APPLICATION_DETAILS_SETTINGS;data=package:com.android.settings;end' },
+    { id: 'market_rd', label: 'market:// RustDesk', desc: 'market://details?id=com.carriez.flutter_hbb', href: 'market://details?id=com.carriez.flutter_hbb' },
+    { id: 'appmarket_rd', label: 'appmarket:// RustDesk', desc: 'appmarket://details?id=com.carriez.flutter_hbb', href: 'appmarket://details?id=com.carriez.flutter_hbb' },
+    { id: 'xiaomi', label: 'xiaomi://', desc: 'xiaomi://', href: 'xiaomi://' },
+    { id: 'mibrowser', label: 'mibrowser://', desc: 'mibrowser://', href: 'mibrowser://' },
+    { id: 'hyperos', label: 'hyperos://', desc: 'hyperos://', href: 'hyperos://' },
+    { id: 'car', label: 'car://', desc: 'car://', href: 'car://' },
+    { id: 'mihome', label: 'mihome://', desc: 'mihome://', href: 'mihome://' },
+    { id: 'tel', label: 'tel:10086', desc: 'tel:10086', href: 'tel:10086' },
+    { id: 'mailto', label: 'mailto:', desc: 'mailto:test@example.com', href: 'mailto:test@example.com' },
+    { id: 'file_sdcard', label: 'file:///sdcard/', desc: 'file:///sdcard/', href: 'file:///sdcard/' },
+    { id: 'content_settings', label: 'content:// 设置数据库', desc: 'content://settings/system', href: 'content://settings/system' },
+    { id: 'about_blank', label: 'about:blank', desc: 'about:blank', href: 'about:blank' },
+    { id: 'chrome_version', label: 'chrome://version', desc: 'chrome://version', href: 'chrome://version' },
+    { id: 'chrome_downloads', label: 'chrome://downloads', desc: 'chrome://downloads', href: 'chrome://downloads' },
+    { id: 'view_source', label: 'view-source:', desc: 'view-source: 当前页', make: function () { return 'view-source:' + location.href; } },
+    { id: 'data_uri', label: 'data: 顶层页面', desc: 'data:text/html,...', make: function () { return 'data:text/html;charset=utf-8,' + encodeURIComponent('<h1>data URI OK</h1>'); } },
+    { id: 'blob_uri', label: 'blob: 顶层页面', desc: 'blob:...', make: function () { return URL.createObjectURL(new Blob(['<h1>blob URI OK</h1>'], { type: 'text/html' })); } },
+    { id: 'javascript_uri', label: 'javascript: 链接', desc: "javascript:alert('javascript URL OK')", make: function () { return "javascript:alert('javascript URL OK')"; } }
+  ];
+
+  var DL_TESTS = [
+    { id: 'dl_data', label: 'data URL 下载 test.txt', desc: 'data:text/plain + download 属性', href: 'data:text/plain;charset=utf-8,hello%20from%20car%20probe', download: 'probe-test.txt' },
+    { id: 'dl_attach', label: '服务器附件下载 test.txt', desc: 'dl/test.txt（Content-Disposition: attachment）', href: 'dl/test.txt', download: '' },
+    { id: 'dl_dummy', label: '下载假 .apk（测扩展名/下载器）', desc: 'dl/probe-dummy.apk（200KB，非有效 APK）', href: 'dl/probe-dummy.apk' },
+    { id: 'dl_rustdesk', label: '下载真 RustDesk APK（arm64，28MB）', desc: 'dl/rustdesk-1.5.5-aarch64-signed.apk', href: 'dl/rustdesk-1.5.5-aarch64-signed.apk' }
+  ];
+
+  var API_TESTS = [
+    { id: 'clipboard', label: 'Clipboard.writeText', run: async function () { await navigator.clipboard.writeText('car-probe ' + Date.now()); return 'ok'; } },
+    { id: 'share', label: 'navigator.share 分享面板', run: async function () { await navigator.share({ title: 'probe', text: '车机边界测试', url: location.href }); return 'ok'; } },
+    { id: 'fullscreen', label: 'requestFullscreen 全屏', run: async function () { if (!document.documentElement.requestFullscreen) throw new Error('no API'); await document.documentElement.requestFullscreen(); return 'ok'; } },
+    { id: 'wakelock', label: 'WakeLock 屏幕常亮（30 秒）', run: async function () { if (!navigator.wakeLock) throw new Error('no API'); var s = await navigator.wakeLock.request('screen'); window.__wl = s; setTimeout(function () { try { s.release(); } catch (e) {} }, 30000); return 'ok'; } },
+    { id: 'notify', label: 'Notification.requestPermission', run: async function () { if (!window.Notification) throw new Error('no API'); return await Notification.requestPermission(); } },
+    { id: 'geo', label: '定位 getCurrentPosition', run: function () { return new Promise(function (res, rej) { if (!navigator.geolocation) { rej(new Error('no API')); return; } navigator.geolocation.getCurrentPosition(function (p) { res('ok ' + p.coords.latitude.toFixed(4) + ',' + p.coords.longitude.toFixed(4)); }, function (e) { rej(new Error('code=' + e.code + ' ' + e.message)); }, { timeout: 8000, maximumAge: 60000 }); }); } },
+    { id: 'getusermedia', label: '麦克风 getUserMedia(audio)', run: async function () { if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) throw new Error('no API'); var st = await navigator.mediaDevices.getUserMedia({ audio: true, video: false }); st.getTracks().forEach(function (t) { t.stop(); }); return 'ok'; } },
+    { id: 'serviceworker', label: '注册 Service Worker', run: async function () { if (!('serviceWorker' in navigator)) throw new Error('no API'); var reg = await navigator.serviceWorker.register('sw.js'); return 'ok scope=' + reg.scope; } },
+    { id: 'webgpu', label: 'WebGPU requestAdapter', run: async function () { if (!navigator.gpu) throw new Error('no API'); var a = await navigator.gpu.requestAdapter(); if (!a) throw new Error('no adapter'); return 'ok ' + (a.info ? (a.info.vendor + ' ' + a.info.architecture) : 'adapter'); } }
+  ];
+
+  function buildApiRow(t) {
+    var row = document.createElement('div');
+    row.className = 'row';
+    row.dataset.id = 'api_' + t.id;
+    var head = document.createElement('div');
+    head.className = 'rowhead';
+    var lbl = document.createElement('span');
+    lbl.className = 'lbl';
+    lbl.textContent = t.label;
+    head.appendChild(lbl); row.appendChild(head);
+    var ctl = document.createElement('div');
+    ctl.className = 'rowctl';
+    var btn = document.createElement('button');
+    btn.className = 'btn apibtn';
+    btn.dataset.id = t.id;
+    btn.textContent = '执行';
+    var res = document.createElement('span');
+    res.className = 'apires';
+    res.textContent = '未执行';
+    ctl.appendChild(btn); ctl.appendChild(res); row.appendChild(ctl);
+    return row;
+  }
+
+  async function runApi(id) {
+    var t = null;
+    for (var i = 0; i < API_TESTS.length; i++) if (API_TESTS[i].id === id) t = API_TESTS[i];
+    if (!t) return;
+    var row = document.querySelector('[data-id="api_' + id + '"]');
+    var resEl = row ? row.querySelector('.apires') : null;
+    if (resEl) resEl.textContent = '执行中…';
+    var ok = false, msg = '';
+    try { msg = await t.run(); ok = true; } catch (e) { msg = ((e && e.name) || 'Error') + ': ' + ((e && e.message) || e); }
+    if (resEl) resEl.textContent = (ok ? '✓ ' : '✗ ') + msg;
+    state.apiResults[id] = { ok: ok, msg: msg, ts: Date.now() };
+    saveState();
+    send('api', { id: id, ok: ok, msg: msg });
+  }
+
+  function escapeNotNeeded() {}
+
+  document.addEventListener('click', function (e) {
+    var el = e.target;
+    if (!el || !el.closest) return;
+    var chip = el.closest('.chip');
+    if (chip) { setMark(chip.dataset.id, chip.dataset.r); return; }
+    var btn = el.closest('.apibtn');
+    if (btn) { runApi(btn.dataset.id); return; }
+    var pop = el.closest('.jsbtn');
+    if (pop) {
+      var id = pop.dataset.id, w = null;
+      try { w = window.open('page2.html?popup=1', '_blank'); } catch (err) { send('popup', { id: id, ok: false, err: String(err) }); setMark(id, 'blocked'); return; }
+      if (w) { send('popup', { id: id, ok: true }); setMark(id, 'opened_page'); }
+      else { send('popup', { id: id, ok: false, err: 'null' }); setMark(id, 'blocked'); }
+      return;
+    }
+    var link = el.closest('.testlink') || el.closest('.dllink');
+    if (link) {
+      var lid = link.dataset.id;
+      state.marks[lid] = { r: 'clicked', ts: Date.now() };
+      saveState();
+      refreshRow(lid);
+      send('click', { id: lid, href: link.href, dl: link.getAttribute('download') }, true);
+    }
+  });
+
+  var noteTimer = null;
+  function init() {
+    var linksEl = $('#links'), dlEl = $('#downloads'), apiEl = $('#apis');
+    LINK_TESTS.forEach(function (t) { linksEl.appendChild(buildRow(t, 'link')); });
+    DL_TESTS.forEach(function (t) { dlEl.appendChild(buildRow(t, 'download')); });
+    API_TESTS.forEach(function (t) { apiEl.appendChild(buildApiRow(t)); });
+    Object.keys(state.marks).forEach(function (id) { refreshRow(id); });
+    API_TESTS.forEach(function (t) {
+      var r = state.apiResults[t.id];
+      if (r) { var row = document.querySelector('[data-id="api_' + t.id + '"]'); if (row) row.querySelector('.apires').textContent = (r.ok ? '✓ ' : '✗ ') + r.msg; }
+    });
+    var notes = lsGet('cp_notes') || '';
+    $('#notes').value = notes;
+    $('#notes').addEventListener('input', function () {
+      lsSet('cp_notes', this.value);
+      clearTimeout(noteTimer);
+      var v = this.value;
+      noteTimer = setTimeout(function () { send('notes', { notes: v }); }, 1500);
+    });
+    $('#sendNotes').addEventListener('click', function () { send('notes', { notes: $('#notes').value, final: true }); });
+    $('#copyReport').addEventListener('click', function () {
+      var full = { sid: SID, ts: Date.now(), auto: state.autoReport || null, marks: state.marks || {}, apiResults: state.apiResults || {}, notes: $('#notes').value || '' };
+      var txt = JSON.stringify(full, null, 2);
+      $('#rawReport').value = txt;
+      var ta = $('#rawReport');
+      function fallback() { try { ta.focus(); ta.select(); document.execCommand('copy'); } catch (e) {} }
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(txt).catch(fallback);
+        else fallback();
+      } catch (e) { fallback(); }
+      $('#copyReport').textContent = '已尝试复制';
+    });
+    updateStatus();
+    send('load', { referrer: document.referrer, title: document.title });
+    runAuto();
+  }
+
+  window.addEventListener('pagehide', function () {
+    saveState();
+    try {
+      navigator.sendBeacon(COLLECTOR, new Blob([JSON.stringify({ sid: SID, kind: 'pagehide', href: location.href, marks: state.marks || {}, ts: Date.now() })], { type: 'text/plain' }));
+    } catch (e) {}
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.visibilityState === 'hidden') {
+      try { navigator.sendBeacon(COLLECTOR, new Blob([JSON.stringify({ sid: SID, kind: 'hidden', href: location.href, ts: Date.now() })], { type: 'text/plain' })); } catch (e) {}
+    }
+  });
+
+  if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);
+  else init();
+})();
+</script>
+</body>
+</html>

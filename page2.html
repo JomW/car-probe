@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>普通页面 · 跳转成功</title>
+<style>
+body { margin:0; background:#123018; color:#fff; font-family: system-ui, "Microsoft YaHei", sans-serif; padding:40px 24px; font-size:26px; line-height:1.6; }
+a { display:inline-block; margin-top:24px; padding:14px 28px; background:#2e7d32; color:#fff; border-radius:10px; text-decoration:none; font-size:22px; }
+code { font-size:16px; word-break:break-all; }
+</style>
+</head>
+<body>
+<h1 style="margin:0 0 16px;">普通页面打开成功</h1>
+<div>这是 GitHub Pages 上的 page2.html。看到这行说明链接跳转正常。</div>
+<div style="margin-top:16px;font-size:16px;color:#cfe8cf;">UA: <code id="ua"></code></div>
+<div style="font-size:16px;color:#cfe8cf;">referrer: <code id="ref"></code></div>
+<a href="index.html">返回测试页</a>
+<script>
+document.getElementById('ua').textContent = navigator.userAgent;
+document.getElementById('ref').textContent = document.referrer || '(空)';
+try {
+  var C = 'https://webhook.site/776d74a6-eb74-4732-80d8-2cb3cad130ed';
+  var body = JSON.stringify({ sid: localStorage.getItem('cp_sid') || '', kind: 'page2', href: location.href, referrer: document.referrer, ts: Date.now() });
+  fetch(C, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body, keepalive: true }).catch(function(){});
+} catch (e) {}
+</script>
+</body>
+</html>
