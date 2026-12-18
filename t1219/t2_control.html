@@ -1,0 +1,63 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T2 对照 · XSLT 是否工作</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; background:#10141a; color:#e7ecf3; margin:0; padding:20px; line-height:1.55; }
+  .card { background:#171d26; border:1px solid #2a3442; border-radius:10px; padding:14px 16px; margin:12px 0; }
+  .muted { color:#93a1b3; font-size:13px; }
+  iframe { width:100%; height:100px; border:1px solid #263040; background:#fff; border-radius:6px; }
+  a { color:#7dd3fc; }
+  .ok { color:#4ade80; } .bad { color:#f87171; }
+</style>
+</head>
+<body>
+  <h1>T2 对照页 · XSLT 转换是否正常</h1>
+  <div class="card" id="result">检测中…</div>
+  <div class="card">
+    <div class="muted">下面 iframe 加载 XML + XSL；如果 XSLT 生效，会出现 TRANSFORMED-OK-1219。</div>
+    <iframe id="ctl" src="t2_control.xml"></iframe>
+  </div>
+  <a href="t2.html">← 返回 T2 验证页</a>
+
+<script>
+(function(){
+  var COLLECTORS = [
+    'https://webhook.site/b7633e84-ea48-4095-9f39-522c1bacd99a',
+    'https://webhook.site/14baab8d-a786-40d5-85b2-270871a3a036',
+    'https://webhook.site/5f6e9b92-5e4d-4703-a447-072988f42cf6'
+  ];
+  function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+  function lsSet(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+  var SID = lsGet('cp1219_sid');
+  if(!SID){ SID='t1219-' + Math.random().toString(36).slice(2,9); lsSet('cp1219_sid', SID); }
+  function send(step, data){
+    var body=JSON.stringify({ v:1, sid:SID, plan:'t2', step:step, ts:Date.now(), href:location.href, ua:navigator.userAgent, data:data||{} });
+    var i=0;
+    function attempt(){
+      if(i>=COLLECTORS.length) return;
+      var url=COLLECTORS[i++];
+      fetch(url,{method:'POST',headers:{'Content-Type':'text/plain'},body:body,keepalive:true})
+        .then(function(r){ if(r.status<200||r.status>=300) attempt(); })
+        .catch(attempt);
+    }
+    attempt();
+  }
+  setTimeout(function(){
+    var ok=false, text='';
+    try {
+      var doc = document.getElementById('ctl').contentDocument;
+      text = doc && doc.body ? (doc.body.textContent || '') : '';
+      ok = text.indexOf('TRANSFORMED-OK-1219') >= 0;
+    } catch(e) { text = 'ERR ' + e; }
+    lsSet('cp1219_t2_control', ok ? 'ok' : 'no');
+    var el = document.getElementById('result');
+    el.innerHTML = ok ? '<span class="ok">XSLT 工作正常（对照通过）</span>' : '<span class="bad">XSLT 对照失败</span>（崩溃测试的“没崩”将不可靠）';
+    send('control', { ok: ok, text: text.slice(0,200), ua: navigator.userAgent });
+  }, 2500);
+})();
+</script>
+</body>
+</html>

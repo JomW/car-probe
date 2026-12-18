@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>T2 · CVE-2026-125350 验证</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; background:#10141a; color:#e7ecf3; margin:0; padding:20px; line-height:1.55; }
+  h1 { font-size:21px; margin:0 0 6px; }
+  h2 { font-size:16px; margin:16px 0 8px; }
+  .sub,.muted { color:#93a1b3; font-size:13px; }
+  .card { background:#171d26; border:1px solid #2a3442; border-radius:10px; padding:14px 16px; margin:12px 0; }
+  .big { display:block; width:100%; box-sizing:border-box; border:0; cursor:pointer; background:#b45309; color:#fff; text-align:center; text-decoration:none; font-size:17px; font-weight:600; padding:14px 16px; border-radius:10px; margin:10px 0; }
+  .big.blue { background:#2563eb; }
+  .big.gray { background:#374151; }
+  .big.green { background:#15803d; }
+  .chip { display:inline-block; border:1px solid #3b4a5e; background:#1e2938; color:#dbe7f5; border-radius:8px; padding:9px 12px; margin:4px 6px 4px 0; cursor:pointer; font-size:14px; }
+  .chip.ok { border-color:#166534; background:#103022; }
+  .chip.bad { border-color:#7f1d1d; background:#2a1111; }
+  pre { background:#0c1016; border:1px solid #263040; border-radius:8px; padding:10px; font-size:12px; white-space:pre-wrap; word-break:break-all; }
+  a { color:#7dd3fc; }
+  .state { font-weight:600; }
+</style>
+</head>
+<body>
+  <h1>T2 · CVE-2026-125350（XSLT UAF）补丁验证</h1>
+  <div class="sub">官方回归测试，修复于 Chrome 157.0.8103.50。只触发渲染器崩溃，不执行代码、不动车控。</div>
+  <div id="status" class="card">上报通道：等待…</div>
+
+  <div class="card">
+    <h2>当前状态</h2>
+    <div id="stateLine" class="state">读取中…</div>
+    <div id="detail" class="muted" style="margin-top:6px"></div>
+    <pre id="stateDump"></pre>
+  </div>
+
+  <div class="card">
+    <h2>第一步：XSLT 对照（确认浏览器会做 XSLT 转换）</h2>
+    <div class="muted">如果对照页不工作，下面的崩溃测试“没崩”就不能说明问题。</div>
+    <a class="big blue" href="t2_control.html">打开 XSLT 对照页</a>
+  </div>
+
+  <div class="card">
+    <h2>第二步：开始崩溃验证</h2>
+    <div class="muted">点击后会跳到触发页，加载两个官方回归 iframe。正常情况下若未打补丁：页面会崩（Aw, Snap! / 白屏 / WebView 退出）。如果没崩：6 秒后会自动回传“存活”。</div>
+    <button class="big" id="startBtn">开始 CVE-2026-125350 触发</button>
+  </div>
+
+  <div class="card">
+    <h2>回来后：手动标记你看到的现象</h2>
+    <div class="muted">自动信号可能不够（例如只崩了 iframe），请点一个最符合的：</div>
+    <div>
+      <span class="chip bad" data-mark="crash">看到崩溃（Aw Snap / 白屏 / WebView 退出）</span>
+      <span class="chip ok" data-mark="ok">没崩（正常显示 Test passes if it does not crash.）</span>
+      <span class="chip" data-mark="unknown">不确定 / 其他</span>
+    </div>
+    <div id="markNote" class="muted" style="margin-top:8px"></div>
+  </div>
+
+  <a href="./">← 回到 12-19 测试台</a>
+
+<script>
+(function(){
+  var COLLECTORS = [
+    'https://webhook.site/b7633e84-ea48-4095-9f39-522c1bacd99a',
+    'https://webhook.site/14baab8d-a786-40d5-85b2-270871a3a036',
+    'https://webhook.site/5f6e9b92-5e4d-4703-a447-072988f42cf6'
+  ];
+  function lsGet(k){ try { return localStorage.getItem(k); } catch(e){ return null; } }
+  function lsSet(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+  var SID = lsGet('cp1219_sid');
+  if(!SID){ SID='t1219-' + Math.random().toString(36).slice(2,9); lsSet('cp1219_sid', SID); }
+  function setStatus(t, cls){ var el=document.getElementById('status'); el.className='card'; el.innerHTML='上报通道：'+t; }
+  function post(obj){
+    var body=JSON.stringify(obj);
+    return new Promise(function(resolve){
+      var i=0;
+      function attempt(){
+        if(i>=COLLECTORS.length){ setStatus('<span style="color:#f87171">失败</span>'); resolve(false); return; }
+        var url=COLLECTORS[i++];
+        fetch(url,{method:'POST',headers:{'Content-Type':'text/plain'},body:body,keepalive:true})
+          .then(function(r){ if(r.status>=200&&r.status<300){ setStatus('<span style="color:#4ade80">正常</span>'); resolve(true); } else attempt(); })
+          .catch(attempt);
+      }
+      attempt();
+    });
+  }
+  function send(step, data){
+    return post({ v:1, sid:SID, plan:'t2', step:step, ts:Date.now(), href:location.href, ua:navigator.userAgent, data:data||{} });
+  }
+  function readState(){
+    return {
+      started: +lsGet('cp1219_t2_started') || 0,
+      expected: lsGet('cp1219_t2_expected') || '',
+      survived: +lsGet('cp1219_t2_survived') || 0,
+      reloaded: +lsGet('cp1219_t2_reloaded') || 0,
+      control: lsGet('cp1219_t2_control') || '',
+      result: lsGet('cp1219_t2_result') || ''
+    };
+  }
+  var st = readState();
+  document.getElementById('stateDump').textContent = JSON.stringify(st, null, 2);
+  var line, detail;
+  var controlTxt = st.control === 'ok' ? 'XSLT 对照：通过' : (st.control === 'no' ? 'XSLT 对照：失败（会影响结论）' : 'XSLT 对照：尚未做');
+  if (!st.started) {
+    line = '还没开始过';
+    detail = '建议先做 XSLT 对照，再开始触发。';
+  } else if (st.result === 'crash') {
+    line = '标记结果：看到崩溃';
+    detail = '已手动标记为崩溃。';
+  } else if (st.result === 'ok') {
+    line = '标记结果：没崩';
+    detail = '已手动标记为没崩。';
+  } else if (st.reloaded && st.reloaded >= st.started) {
+    line = '自动推断：疑似崩溃（触发页被重新加载）';
+    detail = '触发页在应该等待 6 秒之前就被重载了，通常意味着渲染器崩溃后 WebView 重新加载页面。';
+  } else if (st.survived && st.survived >= st.started) {
+    line = '自动推断：触发页存活 6 秒（倾向于没崩）';
+    detail = '未收到崩溃信号；如果只崩了 iframe 而页面没退出，仍可手动标记为崩溃。';
+  } else {
+    line = '上次触发后未收到存活信号（可能正在崩溃/页已退出）';
+    detail = '请回来点下方的手动标记。';
+  }
+  document.getElementById('stateLine').textContent = line;
+  document.getElementById('detail').textContent = detail + ' · ' + controlTxt;
+  if (st.control) document.getElementById('markNote').textContent = controlTxt;
+  if (st.result) document.getElementById('markNote').textContent = '已标记：' + st.result + ' · ' + controlTxt;
+  if (st.started) {
+    send('status', { state: st, control: st.control, controlText: controlTxt });
+  }
+
+  document.getElementById('startBtn').addEventListener('click', function(){
+    var now = Date.now();
+    lsSet('cp1219_t2_started', String(now));
+    lsSet('cp1219_t2_expected', '1');
+    lsSet('cp1219_t2_survived', '');
+    lsSet('cp1219_t2_reloaded', '');
+    lsSet('cp1219_t2_result', '');
+    var done = false;
+    function go(){ if (done) return; done = true; location.href = 't2_trigger.html?ts=' + now; }
+    setTimeout(go, 1500);
+    send('start', { started: now, control: lsGet('cp1219_t2_control') || '' }).then(go, go);
+  });
+
+  Array.prototype.slice.call(document.querySelectorAll('[data-mark]')).forEach(function(el){
+    el.addEventListener('click', function(){
+      var r = el.getAttribute('data-mark');
+      lsSet('cp1219_t2_result', r);
+      send('mark', { result: r, state: readState() });
+      document.getElementById('stateLine').textContent = '标记结果：' + r;
+      document.getElementById('markNote').textContent = '已标记：' + r;
+    });
+  });
+})();
+</script>
+</body>
+</html>
