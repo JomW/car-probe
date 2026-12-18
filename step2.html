@@ -64,7 +64,7 @@
 <script>
 (function () {
   'use strict';
-  var COLLECTOR = 'https://webhook.site/776d74a6-eb74-4732-80d8-2cb3cad130ed';
+  var COLLECTORS = ['https://webhook.site/a9dc2fc4-5ac0-4b93-9b3f-3c8e31c6b58e', 'https://webhook.site/5f6e9b92-5e4d-4703-a447-072988f42cf6', 'https://webhook.site/b7633e84-ea48-4095-9f39-522c1bacd99a', 'https://webhook.site/14baab8d-a786-40d5-85b2-270871a3a036'];
   function $(s) { return document.querySelector(s); }
   function lsGet(k) { try { return localStorage.getItem(k); } catch (e) { return null; } }
   function lsSet(k, v) { try { localStorage.setItem(k, v); } catch (e) {} }
@@ -82,24 +82,27 @@
     if (!el) return;
     el.textContent = '会话 ' + SID + ' · 已发送 ' + sentCount + ' 条（成功 ' + sentOk + '）· 上报通道: ' + lastSend + ' · 已记录结果 ' + Object.keys(state.marks).length + ' 项';
   }
+  var collectorIdx = 0;
   function postRecord(body, useBeacon) {
     if (useBeacon) {
-      try { return navigator.sendBeacon(COLLECTOR, new Blob([body], { type: 'text/plain' })); } catch (e) { return false; }
+      try { navigator.sendBeacon(COLLECTORS[collectorIdx], new Blob([body], { type: 'text/plain' })); } catch (e) {}
+      return true;
     }
-    try {
-      fetch(COLLECTOR, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body, keepalive: true })
+    function attempt(i) {
+      return fetch(COLLECTORS[i], { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body, keepalive: true })
         .then(function (r) {
-          if (r.ok || r.status === 204 || r.type === 'opaque') { sentOk++; lastSend = '正常'; }
-          else { lastSend = 'HTTP ' + r.status; }
-          updateStatus();
+          if (r.ok || r.status === 204) { sentOk++; lastSend = '正常'; collectorIdx = i; updateStatus(); return true; }
+          throw new Error('HTTP ' + r.status);
         })
         .catch(function (e) {
+          if (i + 1 < COLLECTORS.length) return attempt(i + 1);
           lastSend = '失败(' + ((e && e.name) || 'err') + ')';
           updateStatus();
-          try { navigator.sendBeacon(COLLECTOR, new Blob([body], { type: 'text/plain' })); } catch (e2) {}
+          try { navigator.sendBeacon(COLLECTORS[i], new Blob([body], { type: 'text/plain' })); } catch (e2) {}
+          return false;
         });
-      return true;
-    } catch (e) { lastSend = '异常'; return false; }
+    }
+    try { attempt(collectorIdx); return true; } catch (e) { lastSend = '异常'; return false; }
   }
   function send(kind, payload, useBeacon) {
     sentCount++;
@@ -169,7 +172,6 @@
     state.bridgeDump = dump; saveState();
     $('#bridgeSummary').textContent = summarizeBridge(dump);
     send('bridges2', dump);
-    send('load2', { referrer: document.referrer });
   }
 
   var OUTCOME = [['none', '无反应'], ['blocked', '有提示/被拦截'], ['opened_page', '打开了页面'], ['opened_app', '打开了应用'], ['other', '其他/不确定']];
@@ -275,7 +277,7 @@
 
   window.addEventListener('pagehide', function () {
     saveState();
-    try { navigator.sendBeacon(COLLECTOR, new Blob([JSON.stringify({ sid: SID, kind: 'pagehide', href: location.href, marks: state.marks || {}, ts: Date.now() })], { type: 'text/plain' })); } catch (e) {}
+    try { navigator.sendBeacon(COLLECTORS[collectorIdx], new Blob([JSON.stringify({ sid: SID, kind: 'pagehide', href: location.href, marks: state.marks || {}, ts: Date.now() })], { type: 'text/plain' })); } catch (e) {}
   });
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

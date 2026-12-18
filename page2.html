@@ -20,7 +20,7 @@ code { font-size:16px; word-break:break-all; }
 document.getElementById('ua').textContent = navigator.userAgent;
 document.getElementById('ref').textContent = document.referrer || '(空)';
 try {
-  var C = 'https://webhook.site/776d74a6-eb74-4732-80d8-2cb3cad130ed';
+  var C = 'https://webhook.site/a9dc2fc4-5ac0-4b93-9b3f-3c8e31c6b58e';
   var body = JSON.stringify({ sid: localStorage.getItem('cp_sid') || '', kind: 'page2', href: location.href, referrer: document.referrer, ts: Date.now() });
   fetch(C, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body: body, keepalive: true }).catch(function(){});
 } catch (e) {}
