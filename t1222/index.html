@@ -1,0 +1,534 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>12-23 车机 WebView 自动化测试台</title>
+<style>
+  * { box-sizing: border-box; }
+  body { font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; background:#0e1319; color:#e7ecf3; margin:0; padding:18px; line-height:1.55; font-size:16px; }
+  h1 { font-size:24px; margin:0 0 6px; }
+  h2 { font-size:19px; margin:0 0 10px; }
+  .sub { color:#93a1b3; font-size:14px; margin-bottom:14px; }
+  .card { background:#171d26; border:1px solid #2a3442; border-radius:12px; padding:14px 16px; margin:12px 0; }
+  .good { color:#4ade80; } .bad { color:#f87171; } .warn { color:#fbbf24; }
+  .status { font-weight:700; }
+  .grid { display:grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap:8px; margin:8px 0; }
+  .item { background:#111821; border:1px solid #263040; border-radius:8px; padding:8px 10px; font-size:14px; }
+  .item b { color:#bfd0e4; font-weight:600; }
+  .ok { color:#4ade80; } .fail { color:#f87171; }
+  pre { background:#0b1016; border:1px solid #263040; border-radius:8px; padding:10px; font-size:12px; white-space:pre-wrap; word-break:break-all; max-height:360px; overflow:auto; }
+  button, .big { display:block; width:100%; background:#2563eb; color:#fff; border:0; text-align:center; text-decoration:none; font-size:18px; font-weight:700; padding:14px 16px; border-radius:10px; margin:10px 0; cursor:pointer; }
+  button.gray { background:#374151; } button.warn { background:#b45309; } button.small { font-size:15px; padding:10px 12px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; }
+  .row > * { flex:1 1 200px; }
+  .phase { font-size:20px; font-weight:700; }
+  .pill { display:inline-block; padding:3px 8px; border-radius:999px; background:#263244; color:#bfd0e4; font-size:12px; margin:2px 4px 2px 0; }
+  .res-crash { color:#f87171; font-weight:700; } .res-survived { color:#4ade80; font-weight:700; }
+  a { color:#7dd3fc; }
+  .small { font-size:13px; color:#93a1b3; }
+</style>
+</head>
+<body>
+  <h1>12-23 车机 WebView 自动化测试台</h1>
+  <div class="sub">小米澎程 SkyNomad · 请挂 P 档 · 进入后自动跑能力/环境/版本探测，再自动跑崩溃队列（每崩一次请重新打开本页，会自动继续）</div>
+
+  <div class="card" id="statusCard"><span class="status" id="status">上报通道：检测中…</span> · <span id="sidLine" class="small"></span></div>
+  <div class="card">
+    <div class="phase" id="phase">准备中…</div>
+    <div id="queueState" class="small" style="margin-top:6px;"></div>
+    <div class="row" style="margin-top:10px;">
+      <button id="btnPause" class="gray small" type="button">暂停自动队列</button>
+      <button id="btnRestart" class="gray small" type="button">重置队列（保留本 SID）</button>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>① 安全能力 / 宿主指纹（自动运行，不崩车机）</h2>
+    <div id="safeOverview" class="small">等待开始…</div>
+    <div id="safeGrid" class="grid"></div>
+    <details style="margin-top:8px;">
+      <summary style="cursor:pointer;color:#7dd3fc;">展开完整原始结果</summary>
+      <pre id="safeJson">等待…</pre>
+    </details>
+  </div>
+
+  <div class="card">
+    <h2>② 自动崩溃队列</h2>
+    <div class="small">顺序：<b>union 官方</b> → <b>import 官方</b> → <b>comment71 变体</b>。如果白屏/闪退，重新打开本页链接即可自动记录结果并继续下一项。</div>
+    <div id="caseResults" style="margin-top:10px;"></div>
+    <div id="queueDone" class="small" style="margin-top:8px;"></div>
+  </div>
+
+  <div class="card">
+    <h2>③ 扩展崩溃用例（可选，点了会崩当前页）</h2>
+    <div class="small">给利用研究用：localvar / copytext / format72 / element / attr / text71b。想测哪项点一下；崩后重新打开本页即可。</div>
+    <div id="optionalButtons"></div>
+  </div>
+
+  <div class="card">
+    <h2>旧测试页（可选）</h2>
+    <div class="row">
+      <a class="big" style="background:#374151;font-size:15px;padding:10px;" href="../t1219/">t1219 旧版验证台</a>
+      <a class="big" style="background:#374151;font-size:15px;padding:10px;" href="../">完整边界探针（旧）</a>
+    </div>
+  </div>
+
+<script>
+(function(){
+  'use strict';
+  var KEY = 'cp1222_';
+  var COLLECTORS = [
+    'https://webhook.site/20882d67-581f-4178-b6f6-1f629e5afdd5',
+    'https://webhook.site/6801e226-ef72-4740-8f46-e60e81fc4284',
+    'https://webhook.site/21cfddfd-868f-4e43-80ee-d82513923066',
+    'https://webhook.site/0de0ebc4-e9ec-48f2-973b-eca7814c41ab',
+    'https://webhook.site/b7633e84-ea48-4095-9f39-522c1bacd99a',
+    'https://webhook.site/14baab8d-a786-40d5-85b2-270871a3a036',
+    'https://webhook.site/5f6e9b92-5e4d-4703-a447-072988f42cf6'
+  ];
+  var QS = new URLSearchParams(location.search);
+  var NOREPORT = QS.has('noreport');
+  var NOQUEUE = QS.has('noqueue');
+
+  var QUEUE = ['union', 'import', 'comment71'];
+  var OPTIONAL = ['localvar71', 'copytext71', 'format72', 'element71', 'attr71', 'text71b'];
+  var LABELS = {
+    union: 'union 官方回归', import: 'import 官方回归', comment71: 'comment71 变体',
+    localvar71: 'localvar71 变体', copytext71: 'copytext71 变体', format72: 'format72 变体',
+    element71: 'element71 变体', attr71: 'attr71 变体', text71b: 'text71b 变体'
+  };
+
+  function get(k){
+    try { var v = localStorage.getItem(KEY + k); if (v !== null) return v; } catch(e){}
+    try {
+      var m = document.cookie.match(new RegExp('(?:^|; )' + KEY + k + '=([^;]*)'));
+      return m ? decodeURIComponent(m[1]) : null;
+    } catch(e){ return null; }
+  }
+  function set(k, v){
+    try { localStorage.setItem(KEY + k, String(v)); } catch(e){}
+    try { document.cookie = KEY + k + '=' + encodeURIComponent(String(v)) + '; path=/; max-age=2592000; SameSite=Lax'; } catch(e){}
+  }
+  function del(k){
+    try { localStorage.removeItem(KEY + k); } catch(e){}
+    try { document.cookie = KEY + k + '=; path=/; max-age=0'; } catch(e){}
+  }
+  function el(id){ return document.getElementById(id); }
+  function esc(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+  var SID = get('sid');
+  if (!SID) { SID = 't1222-' + Math.random().toString(36).slice(2,9); set('sid', SID); }
+  el('sidLine').textContent = 'SID：' + SID + (NOREPORT ? ' · 本地上报已禁用' : '');
+
+  function setStatus(txt, cls){
+    var e = el('status'); e.textContent = txt; e.className = 'status ' + (cls || '');
+  }
+  function post(obj){
+    if (NOREPORT) return Promise.resolve(true);
+    var body = JSON.stringify(obj);
+    return new Promise(function(resolve){
+      var i = 0;
+      function attempt(){
+        if (i >= COLLECTORS.length) { setStatus('上报通道：失败（全部接收端已拒绝）', 'bad'); resolve(false); return; }
+        var url = COLLECTORS[i++];
+        fetch(url, { method:'POST', headers:{'Content-Type':'text/plain'}, body:body, keepalive:true })
+          .then(function(r){
+            if (r.status >= 200 && r.status < 300) { setStatus('上报通道：正常（' + url.slice(24,32) + '）', 'good'); resolve(true); }
+            else attempt();
+          }).catch(function(){ attempt(); });
+      }
+      attempt();
+    });
+  }
+  function send(step, data){
+    return post({ v:2, sid:SID, plan:'t1222', step:step, ts:Date.now(), href:location.href, ua:navigator.userAgent, data:data || {} });
+  }
+  function withTimeout(p, ms, fallback){
+    return Promise.race([p, new Promise(function(res){ setTimeout(function(){ res(fallback); }, ms); })]);
+  }
+
+  // ---------- 环境 / 能力探测 ----------
+  function bridgeInfo(name){
+    try {
+      var b = window[name];
+      if (typeof b === 'undefined' || b === null) return null;
+      var keys = [];
+      try { keys = Object.getOwnPropertyNames(b).slice(0, 80); } catch(e){}
+      var proto = [];
+      try { proto = Object.getOwnPropertyNames(Object.getPrototypeOf(b) || {}).slice(0, 80); } catch(e){}
+      return { present:true, type: typeof b, keys: keys, proto: proto };
+    } catch(e){ return { present:false, err:String(e) }; }
+  }
+  function has(expr){
+    try { return !!(new Function('return (' + expr + ');'))(); }
+    catch(e){ return false; }
+  }
+  function collectFeatures(){
+    var names = [
+      'RTCPeerConnection','RTCDataChannel','WebSocket','EventSource','WebTransport',
+      'OffscreenCanvas','WebGL2RenderingContext','WebGLRenderingContext','WebGPU' ,
+      'WebAssembly','SharedArrayBuffer','Atomics','Worker','ServiceWorkerContainer',
+      'indexedDB','BroadcastChannel','MessageChannel','AudioContext','OfflineAudioContext','AudioWorkletNode',
+      'MediaSource','MediaRecorder','VideoDecoder','AudioDecoder','ImageDecoder',
+      'SpeechSynthesis','SpeechRecognition','webkitSpeechRecognition',
+      'Notification','PaymentRequest','Credential','Bluetooth','USB','Serial','HID','NDEFReader',
+      'WakeLock','Vibration','XRSystem','FileSystemHandle','Temporal','Sanitizer'
+    ];
+    var f = {};
+    names.forEach(function(n){ f[n] = (typeof window[n] !== 'undefined'); });
+    f.getUserMedia = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+    f.getDisplayMedia = !!(navigator.mediaDevices && navigator.mediaDevices.getDisplayMedia);
+    f.share = !!(navigator.share);
+    f.clipboard = !!(navigator.clipboard);
+    f.gpu = !!(navigator.gpu);
+    f.xr = !!(navigator.xr);
+    f.webgl = has("document.createElement('canvas').getContext('webgl')");
+    f.webgl2 = has("document.createElement('canvas').getContext('webgl2')");
+    f.xsltProcessor = (typeof XSLTProcessor !== 'undefined');
+    f.domParser = (typeof DOMParser !== 'undefined');
+    f.xpathEvaluate = (typeof document.evaluate === 'function');
+    f.createExpression = (typeof document.createExpression === 'function');
+    f.XPathEvaluator = (typeof XPathEvaluator !== 'undefined');
+    f.XPathResult = (typeof XPathResult !== 'undefined');
+    f.xsltApi = (typeof XSLTProcessor !== 'undefined') ? (function(){
+      try { var p = new XSLTProcessor(); return { importStylesheet: typeof p.importStylesheet, transformToDocument: typeof p.transformToDocument, transformToFragment: typeof p.transformToFragment, setParameter: typeof p.setParameter, reset: typeof p.reset }; } catch(e){ return { err:String(e) }; }
+    })() : null;
+    return f;
+  }
+  async function collectEnv(){
+    var env = {
+      ua: navigator.userAgent,
+      platform: navigator.platform,
+      language: navigator.language,
+      languages: (navigator.languages || []).slice(0,8),
+      screen: { w: screen.width, h: screen.height, aw: screen.availWidth, ah: screen.availHeight, dpr: devicePixelRatio, orient: (screen.orientation && screen.orientation.type) || '' },
+      viewport: { w: innerWidth, h: innerHeight },
+      hw: navigator.hardwareConcurrency || 0,
+      deviceMemory: navigator.deviceMemory || 0,
+      maxTouchPoints: navigator.maxTouchPoints || 0,
+      timezone: (function(){ try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch(e){ return ''; } })(),
+      secure: isSecureContext,
+      online: navigator.onLine,
+      cookieEnabled: navigator.cookieEnabled,
+      displayMode: (function(){ try { return matchMedia('(display-mode: standalone)').matches ? 'standalone' : 'browser'; } catch(e){ return ''; } })(),
+      bridges: {
+        wpsAndroidBridge: bridgeInfo('wpsAndroidBridge'),
+        ksointernalaccountnativeandroidapi: bridgeInfo('ksointernalaccountnativeandroidapi'),
+        JSBridge: bridgeInfo('JSBridge'),
+        android: bridgeInfo('android'),
+        Android: bridgeInfo('Android')
+      },
+      globals: Object.keys(window).filter(function(k){ return /android|bridge|xiaomi|wps|native|car|automotive/i.test(k); }).slice(0, 60),
+      features: collectFeatures()
+    };
+    try { env.memory = performance.memory ? { used: performance.memory.usedJSHeapSize, total: performance.memory.totalJSHeapSize, limit: performance.memory.jsHeapSizeLimit } : null; } catch(e){ env.memory = null; }
+    if (navigator.userAgentData) {
+      try { env.uaData = await navigator.userAgentData.getHighEntropyValues(['architecture','bitness','brands','fullVersionList','mobile','model','platform','platformVersion','uaFullVersion','wow64']); }
+      catch(e){ env.uaDataErr = String(e); }
+    }
+    try {
+      var c = document.createElement('canvas');
+      var gl = c.getContext('webgl2') || c.getContext('webgl');
+      if (gl) {
+        var ext = gl.getExtension('WEBGL_debug_renderer_info');
+        env.gl = { vendor: ext ? gl.getParameter(ext.UNMASKED_VENDOR_WEBGL) : gl.getParameter(gl.VENDOR), renderer: ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER), version: gl.getParameter(gl.VERSION) };
+      }
+    } catch(e){ env.glErr = String(e); }
+    if (navigator.gpu) {
+      try {
+        var adapter = await withTimeout(navigator.gpu.requestAdapter(), 1500, null);
+        if (adapter) {
+          var info = adapter.info || (adapter.requestAdapterInfo ? await adapter.requestAdapterInfo() : null);
+          env.webgpuAdapter = info ? { vendor: info.vendor, architecture: info.architecture, device: info.device, description: info.description } : { note: 'no info method' };
+        }
+      } catch(e){ env.webgpuErr = String(e); }
+    }
+    try {
+      var ms = window.MediaSource;
+      if (ms && ms.isTypeSupported) {
+        env.codecs = {
+          h264: ms.isTypeSupported('video/mp4; codecs="avc1.42E01E"'),
+          h265: ms.isTypeSupported('video/mp4; codecs="hvc1.1.6.L93.B0"') || ms.isTypeSupported('video/mp4; codecs="hev1.1.6.L93.B0"'),
+          vp9: ms.isTypeSupported('video/webm; codecs="vp9"'),
+          av1: ms.isTypeSupported('video/mp4; codecs="av01.0.05M.08"')
+        };
+      }
+    } catch(e){ env.codecsErr = String(e); }
+    env.host = env.bridges.wpsAndroidBridge && env.bridges.wpsAndroidBridge.present ? 'WPS WebView（有 wpsAndroidBridge）' : '系统 WebView / 无 WPS 桥';
+    return env;
+  }
+  function parseVer(s){
+    if (!s) return null;
+    var m = String(s).match(/(\d+)\.(\d+)\.(\d+)\.(\d+)/);
+    if (m) return m.slice(1,5).map(Number);
+    m = String(s).match(/(\d+)\.(\d+)\.(\d+)/);
+    return m ? [Number(m[1]), Number(m[2]), Number(m[3]), 0] : null;
+  }
+  function vlt(a, b){
+    if (!a || !b) return null;
+    for (var i=0;i<4;i++){ if ((a[i]||0) < (b[i]||0)) return true; if ((a[i]||0) > (b[i]||0)) return false; }
+    return false;
+  }
+  function chromeVersionOf(env){
+    var ua = env.ua || '';
+    var m = ua.match(/Chrome\/(\d+\.\d+\.\d+\.\d+)/);
+    var v = m ? m[1] : '';
+    if (env.uaData && env.uaData.fullVersionList) {
+      for (var i=0;i<env.uaData.fullVersionList.length;i++) {
+        var b = env.uaData.fullVersionList[i];
+        if (/Chrom/i.test(b.brand || '')) { v = b.version || v; }
+      }
+    }
+    return v;
+  }
+  function cveMatrix(verStr){
+    var v = parseVer(verStr);
+    var list = [
+      { id:'CVE-2026-125350', fixed:'157.0.8103.50', note:'libxslt pattern cache UAF；已实测两宿主崩溃' },
+      { id:'CVE-2026-87491', fixed:'153.0.8010.36', note:'V8 OOB write（公开 PoC 存在）' },
+      { id:'CVE-2026-85046', fixed:'152.0.7977.82', note:'87491 公开链依赖项' },
+      { id:'CVE-2026-79256', fixed:'152.0.7977.65', note:'WebView 沙箱逃逸 RCE（无公开 PoC）' },
+      { id:'CVE-2026-87481', fixed:'153.0.8010.36', note:'无公开 PoC' },
+      { id:'CVE-2026-87534', fixed:'153.0.8010.36', note:'无公开 PoC' },
+      { id:'CVE-2026-102327', fixed:'154.0.8037.92', note:'无公开 PoC' },
+      { id:'CVE-2026-134401', fixed:'158.0.8127.88', note:'无公开 PoC' }
+    ];
+    return list.map(function(x){
+      var fv = parseVer(x.fixed);
+      var affected = v ? vlt(v, fv) : null;
+      // 同一大版本分支按 WebView 注释说明：仅按版本号算，可能不等于车机分支
+      return { id:x.id, fixed:x.fixed, ver:verStr, affectedByVersion: affected, note:x.note };
+    });
+  }
+
+  async function xsltJsTests(){
+    var out = {};
+    if (typeof XSLTProcessor === 'undefined') { out.available = false; return out; }
+    out.available = true;
+    var parser = new DOMParser();
+    function tx(xml, xsl){
+      var t0 = performance.now();
+      try {
+        var xd = parser.parseFromString(xml, 'application/xml');
+        var xs = parser.parseFromString(xsl, 'application/xml');
+        var p = new XSLTProcessor();
+        p.importStylesheet(xs);
+        var res = p.transformToDocument(xd);
+        var txt = '';
+        if (res && res.documentElement) txt = res.documentElement.textContent || '';
+        else if (res) txt = new XMLSerializer().serializeToString(res);
+        return { ok:true, ms: Math.round(performance.now()-t0), out: String(txt).slice(0,160) };
+      } catch(e){ return { ok:false, ms: Math.round(performance.now()-t0), err: String(e) }; }
+    }
+    var NS = 'xmlns:xsl="http://www.w3.org/1999/XSL/Transform"';
+    out.basic = tx('<r><a>hi</a></r>', '<xsl:stylesheet version="1.0" '+NS+'><xsl:template match="/"><o>OK-BASIC-1222</o></xsl:template></xsl:stylesheet>');
+    out.number = tx('<r><n>1</n><n>2</n></r>', '<xsl:stylesheet version="1.0" '+NS+'><xsl:template match="/"><o><xsl:for-each select="r/n"><xsl:number format="001"/>|</xsl:for-each></o></xsl:template></xsl:stylesheet>');
+    out.key = tx('<r><k name="a">1</k><k name="b">2</k></r>', '<xsl:stylesheet version="1.0" '+NS+'><xsl:key name="kk" match="k" use="@name"/><xsl:template match="/"><o><xsl:value-of select="count(key(\'kk\',\'a\'))"/></o></xsl:template></xsl:stylesheet>');
+    out.exsl = tx('<r><a>7</a></r>', '<xsl:stylesheet version="1.0" '+NS+' xmlns:exsl="http://exslt.org/common" extension-element-prefixes="exsl"><xsl:template match="/"><o><xsl:variable name="rt"><x>9</x></xsl:variable><xsl:value-of select="exsl:node-set($rt)/x"/></o></xsl:template></xsl:stylesheet>');
+    return out;
+  }
+
+  function iframeControl(){
+    return new Promise(function(resolve){
+      var done = false;
+      var f = document.createElement('iframe');
+      f.style.cssText = 'position:absolute;left:-9999px;top:-9999px;width:10px;height:10px;';
+      function finish(v){ if (done) return; done = true; try { f.parentNode && f.parentNode.removeChild(f); } catch(e){} resolve(v); }
+      var t = setTimeout(function(){ finish({ ok:false, reason:'timeout' }); }, 2600);
+      f.onload = function(){
+        setTimeout(function(){
+          clearTimeout(t);
+          var txt = '';
+          try { txt = (f.contentDocument && f.contentDocument.documentElement && f.contentDocument.documentElement.textContent) || ''; } catch(e){ txt = 'ERR:' + e; }
+          finish({ ok: /OK-CONTROL-1222/.test(txt), text: String(txt).replace(/\s+/g,' ').trim().slice(0,120) });
+        }, 60);
+      };
+      f.onerror = function(){ clearTimeout(t); finish({ ok:false, reason:'iframe_error' }); };
+      f.src = 'cases/control/control.xml?ts=' + Date.now();
+      document.body.appendChild(f);
+    });
+  }
+
+  function fetchTimed(url, opts, ms){
+    var t0 = performance.now();
+    var o = Object.assign({ cache:'no-store' }, opts || {});
+    var p = fetch(url, o).then(function(r){ return { ok:true, status:r.status, type:r.type, ms: Math.round(performance.now()-t0) }; })
+      .catch(function(e){ return { ok:false, err:String(e), ms: Math.round(performance.now()-t0) }; });
+    return withTimeout(p, ms || 5000, { ok:false, reason:'timeout', ms:ms || 5000 });
+  }
+  async function collectNet(){
+    var out = {};
+    out.self = await fetchTimed('cases/control/control.xml?t=' + Date.now(), {}, 4000);
+    out.jomwang = await fetchTimed('https://jom.wang/', { mode:'no-cors' }, 4500);
+    out.webhook = await fetchTimed('https://webhook.site/', { mode:'no-cors' }, 4500);
+    return out;
+  }
+
+  // ---------- 结果展示 ----------
+  function getResults(){
+    try { return JSON.parse(get('results') || '[]') || []; } catch(e){ return []; }
+  }
+  function saveResult(r){
+    var arr = getResults(); arr.push(r); set('results', JSON.stringify(arr));
+  }
+  function renderResults(){
+    var arr = getResults();
+    var box = el('caseResults');
+    if (!arr.length) { box.innerHTML = '<span class="small">还没有崩溃用例结果。</span>'; return; }
+    box.innerHTML = arr.map(function(r){
+      var cls = r.outcome === 'survived' ? 'res-survived' : 'res-crash';
+      var label = LABELS[r.case] || r.case;
+      var extra = r.outcome === 'survived_no_xslt' ? '（对照失败，结果可能无效）' : '';
+      return '<div class="item"><b>' + esc(label) + '</b> · <span class="' + cls + '">' + esc(r.outcome) + '</span>' +
+        ' <span class="small">' + (r.elapsed ? ('耗时 ' + Math.round(r.elapsed/100)/10 + ' s') : '') + ' ' + esc(extra) + '</span></div>';
+    }).join('');
+  }
+  function renderSafe(r){
+    if (!r) return;
+    el('safeJson').textContent = JSON.stringify(r, null, 2);
+    var ov = el('safeOverview');
+    var env = r.env || {};
+    ov.innerHTML = '宿主：<b>' + esc(env.host || '未知') + '</b> · Chrome：<b>' + esc(r.chromeVersion || '未知') + '</b> · SID：' + esc(SID);
+    var g = el('safeGrid');
+    var items = [];
+    function add(name, val){ items.push('<div class="item"><b>' + esc(name) + '</b>：' + val + '</div>'); }
+    add('XSLT PI 对照', r.control && r.control.ok ? '<span class="ok">OK</span>' : '<span class="fail">失败/超时</span>');
+    add('XSLTProcessor', r.env && r.env.features && r.env.features.xsltProcessor ? '<span class="ok">存在</span>' : '<span class="fail">不存在</span>');
+    if (r.xslt) {
+      add('XSLT JS basic', r.xslt.basic && r.xslt.basic.ok ? esc(r.xslt.basic.out) : '<span class="fail">失败</span>');
+      add('XSLT JS number', r.xslt.number && r.xslt.number.ok ? esc(r.xslt.number.out) : '<span class="fail">失败</span>');
+      add('XSLT JS key', r.xslt.key && r.xslt.key.ok ? esc(r.xslt.key.out) : '<span class="fail">失败</span>');
+      add('XSLT JS exsl', r.xslt.exsl && r.xslt.exsl.ok ? esc(r.xslt.exsl.out) : '<span class="fail">失败</span>');
+    }
+    var feats = (env.features || {});
+    var yes = []; var no = [];
+    ['xpathEvaluate','createExpression','XPathEvaluator','XPathResult','webgl','webgl2','gpu','xr','xsltProcessor'].forEach(function(k){ if (feats[k]) yes.push(k); else no.push(k); });
+    add('关键特性存在', esc(yes.join(', ') || '无'));
+    add('关键特性缺失', esc(no.join(', ') || '无'));
+    var br = env.bridges || {};
+    add('WPS 桥', br.wpsAndroidBridge && br.wpsAndroidBridge.present ? '<span class="ok">有</span>' : '<span class="warn">无</span>');
+    if (br.wpsAndroidBridge && br.wpsAndroidBridge.present) add('WPS 桥 keys', esc((br.wpsAndroidBridge.keys || []).join(', ').slice(0,200)));
+    add('WebRTC/WebSocket', (feats.RTCPeerConnection ? 'RTC✓' : 'RTC✗') + ' / ' + (feats.WebSocket ? 'WS✓' : 'WS✗'));
+    add('网络 jom.wang', r.net && r.net.jomwang ? (r.net.jomwang.ok ? '<span class="ok">通 ' + r.net.jomwang.ms + 'ms</span>' : '<span class="fail">' + esc(r.net.jomwang.err || r.net.jomwang.reason) + '</span>') : '—');
+    if (r.cves && r.cves.length) {
+      add('按版本疑似未修复', r.cves.filter(function(c){ return c.affectedByVersion; }).map(function(c){ return c.id.replace('CVE-2026-',''); }).join(', '));
+    }
+    g.innerHTML = items.join('');
+  }
+
+  // ---------- 崩溃队列 / 恢复 ----------
+  function getPending(){
+    var s = get('pending');
+    if (!s) return null;
+    try { var p = JSON.parse(s); return (p && p.case) ? p : null; } catch(e){ return null; }
+  }
+  function handlePending(){
+    var p = getPending();
+    if (!p) return null;
+    var survived = (get('survived_case') === p.case);
+    var controlFail = (get('control_fail') === p.case);
+    var outcome = survived ? (controlFail ? 'survived_no_xslt' : 'survived') : 'crash';
+    var r = { case: p.case, outcome: outcome, elapsed: Date.now() - (p.ts || Date.now()), idx: p.idx, ts: Date.now() };
+    saveResult(r);
+    send('case_result', r);
+    if (p.idx >= 0) set('next', String(p.idx + 1));
+    del('pending'); del('survived_case'); del('control_fail');
+    return r;
+  }
+  function queueNext(){
+    var n = parseInt(get('next') || '0', 10);
+    return isNaN(n) ? 0 : n;
+  }
+  var queueTimer = null;
+  function showPhase(txt){ el('phase').textContent = txt; }
+  function startCase(caseId, idx){
+    if (NOQUEUE) return;
+    if (!caseId) return;
+    set('pending', JSON.stringify({ case: caseId, idx: idx, ts: Date.now() }));
+    del('survived_case'); del('control_fail');
+    send('case_start', { case: caseId, idx: idx, ts: Date.now() });
+    showPhase('即将进入：' + (LABELS[caseId] || caseId));
+    setTimeout(function(){ location.href = 'trigger.html?case=' + encodeURIComponent(caseId) + '&t=' + Date.now(); }, 250);
+  }
+  function scheduleQueue(delay){
+    if (NOQUEUE) { showPhase('测试模式：崩溃队列已禁用'); return; }
+    if (get('paused') === '1') { showPhase('自动队列已暂停'); return; }
+    var next = queueNext();
+    if (get('done') === '1' || next >= QUEUE.length) {
+      set('done', '1');
+      showPhase('自动队列完成');
+      el('queueDone').textContent = '已完成全部自动用例。可在下方点扩展用例，或重新打开本页查看结果。';
+      return;
+    }
+    var caseId = QUEUE[next];
+    showPhase('自动队列：' + (next + 1) + '/' + QUEUE.length + ' · ' + (LABELS[caseId] || caseId));
+    el('queueState').textContent = (delay || 2500) / 1000 + ' 秒后自动进入；若白屏/闪退，重新打开本页链接即可自动继续。';
+    queueTimer = setTimeout(function(){ startCase(caseId, next); }, delay || 2500);
+  }
+  function renderOptional(){
+    var box = el('optionalButtons');
+    box.innerHTML = OPTIONAL.map(function(id){
+      return '<button type="button" class="gray small" data-case="' + id + '" style="margin:6px 0;">' + esc(LABELS[id] || id) + '</button>';
+    }).join('');
+    Array.prototype.forEach.call(box.querySelectorAll('button'), function(b){
+      b.addEventListener('click', function(){ startCase(b.getAttribute('data-case'), -1); });
+    });
+  }
+
+  // ---------- 启动 ----------
+  async function runSafe(){
+    showPhase('安全能力测试中…');
+    var result = { ts: Date.now(), href: location.href };
+    try { result.env = await collectEnv(); result.chromeVersion = chromeVersionOf(result.env); result.cves = cveMatrix(result.chromeVersion); }
+    catch(e){ result.envErr = String(e && e.stack || e); }
+    try { result.control = await iframeControl(); } catch(e){ result.control = { ok:false, err:String(e) }; }
+    try { result.xslt = await xsltJsTests(); } catch(e){ result.xslt = { err:String(e) }; }
+    try { result.net = await collectNet(); } catch(e){ result.netErr = String(e); }
+    set('safe_json', JSON.stringify(result));
+    set('safe_done', '1');
+    renderSafe(result);
+    send('safe', result);
+    showPhase('安全能力测试完成');
+    return result;
+  }
+
+  el('btnPause').addEventListener('click', function(){
+    if (get('paused') === '1') { set('paused', '0'); el('btnPause').textContent = '暂停自动队列'; scheduleQueue(800); }
+    else { set('paused', '1'); el('btnPause').textContent = '继续自动队列'; if (queueTimer) clearTimeout(queueTimer); showPhase('自动队列已暂停'); }
+  });
+  el('btnRestart').addEventListener('click', function(){
+    ['pending','survived_case','control_fail','next','done','paused','results'].forEach(del);
+    location.href = 'index.html?restart=' + Date.now();
+  });
+  renderResults();
+  renderOptional();
+
+  (async function(){
+    send('boot', { navType: (performance.getEntriesByType && (performance.getEntriesByType('navigation')[0] || {}).type) || '', href: location.href });
+    var pendingRes = handlePending();
+    if (pendingRes) {
+      renderResults();
+      el('queueDone').textContent = '已记录上一项：' + (LABELS[pendingRes.case] || pendingRes.case) + ' → ' + pendingRes.outcome + '。';
+    }
+    var safe = null;
+    if (get('safe_done') === '1') {
+      try { safe = JSON.parse(get('safe_json') || 'null'); } catch(e){}
+      if (safe) renderSafe(safe);
+      else safe = await runSafe();
+    } else {
+      safe = await runSafe();
+    }
+    // 安全测试后启动/恢复队列
+    if (pendingRes) scheduleQueue(1800);
+    else scheduleQueue(2600);
+  })();
+
+  window.addEventListener('pageshow', function(ev){
+    // 从 bfcache 恢复时也处理 pending（若页面被 WebView 缓存显示）
+    if (ev.persisted) { var r = handlePending(); if (r) { renderResults(); scheduleQueue(1200); } }
+  });
+})();
+</script>
+</body>
+</html>

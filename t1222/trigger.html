@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>触发页 · 12-23 车机测试</title>
+<style>
+  body { font-family: system-ui, -apple-system, "Microsoft YaHei", sans-serif; background:#10141a; color:#e7ecf3; margin:0; padding:20px; line-height:1.55; }
+  h1 { font-size:22px; margin:0 0 8px; }
+  .card { background:#171d26; border:1px solid #2a3442; border-radius:10px; padding:14px 16px; margin:12px 0; }
+  .big { font-size:22px; font-weight:700; }
+  .muted { color:#93a1b3; font-size:14px; }
+  .warn { color:#fbbf24; }
+  iframe { width:100%; height:100px; border:1px solid #263040; background:#fff; border-radius:6px; margin:6px 0; }
+  a { color:#7dd3fc; }
+</style>
+</head>
+<body>
+  <h1 id="title">正在准备触发…</h1>
+  <div class="card">
+    <div id="box" class="big">初始化…</div>
+    <div class="muted" id="note" style="margin-top:8px;">若白屏/闪退，重新打开 <b>../t1222/</b> 主页即可自动记录结果并进入下一项。</div>
+  </div>
+  <div class="card">
+    <div class="muted">本页会先加载一个安全 XSLT 对照，再加载触发用例。</div>
+    <div id="frames"></div>
+  </div>
+  <a href="index.html">← 回到测试台</a>
+
+<script>
+(function(){
+  'use strict';
+  var COLLECTORS = [
+    'https://webhook.site/20882d67-581f-4178-b6f6-1f629e5afdd5',
+    'https://webhook.site/6801e226-ef72-4740-8f46-e60e81fc4284',
+    'https://webhook.site/21cfddfd-868f-4e43-80ee-d82513923066',
+    'https://webhook.site/0de0ebc4-e9ec-48f2-973b-eca7814c41ab',
+    'https://webhook.site/b7633e84-ea48-4095-9f39-522c1bacd99a',
+    'https://webhook.site/14baab8d-a786-40d5-85b2-270871a3a036',
+    'https://webhook.site/5f6e9b92-5e4d-4703-a447-072988f42cf6'
+  ];
+  var QS = new URLSearchParams(location.search);
+  var NOREPORT = QS.has('noreport');
+  var KEY = 'cp1222_';
+  var CASES = {
+    union:      { label: 'union 官方回归', files: ['cases/resources/xslt-number-reentrancy-union.xml'] },
+    import:     { label: 'import 官方回归', files: ['cases/resources/xslt-number-reentrancy-import.xml'] },
+    comment71:  { label: 'comment71 变体', files: ['cases/comment71/catalog.xml'] },
+    localvar71: { label: 'localvar71 变体', files: ['cases/localvar71/catalog.xml'] },
+    copytext71: { label: 'copytext71 变体', files: ['cases/copytext71/catalog.xml'] },
+    format72:   { label: 'format72 变体', files: ['cases/format72/catalog.xml'] },
+    element71:  { label: 'element71 变体', files: ['cases/element71/catalog.xml'] },
+    attr71:     { label: 'attr71 变体', files: ['cases/attr71/catalog.xml'] },
+    text71b:    { label: 'text71b 变体', files: ['cases/text71b/catalog.xml'] }
+  };
+  function get(k){ try { var v=localStorage.getItem(KEY+k); if(v!==null) return v; } catch(e){} try { var m=document.cookie.match(new RegExp('(?:^|; )'+KEY+k+'=([^;]*)')); return m?decodeURIComponent(m[1]):null; } catch(e){ return null; } }
+  function set(k,v){ try { localStorage.setItem(KEY+k,String(v)); } catch(e){} try { document.cookie=KEY+k+'='+encodeURIComponent(String(v))+'; path=/; max-age=2592000; SameSite=Lax'; } catch(e){} }
+  function del(k){ try { localStorage.removeItem(KEY+k); } catch(e){} try { document.cookie=KEY+k+'=; path=/; max-age=0'; } catch(e){} }
+  var SID = get('sid') || ('t1222-' + Math.random().toString(36).slice(2,9));
+  set('sid', SID);
+  var caseId = QS.get('case') || 'union';
+  if (!CASES[caseId]) caseId = 'union';
+  var C = CASES[caseId];
+  document.getElementById('title').textContent = '触发：' + C.label;
+  function send(step, data){
+    if (NOREPORT) return Promise.resolve(true);
+    var body = JSON.stringify({ v:2, sid:SID, plan:'t1222', step:step, ts:Date.now(), href:location.href, ua:navigator.userAgent, data:data || {} });
+    var i=0;
+    return new Promise(function(resolve){
+      function attempt(){
+        if (i>=COLLECTORS.length) { resolve(false); return; }
+        var url=COLLECTORS[i++];
+        fetch(url,{method:'POST',headers:{'Content-Type':'text/plain'},body:body,keepalive:true})
+          .then(function(r){ if(r.status>=200&&r.status<300) resolve(true); else attempt(); })
+          .catch(attempt);
+      }
+      attempt();
+    });
+  }
+  function controlCheck(){
+    return new Promise(function(resolve){
+      var done=false, f=document.createElement('iframe');
+      f.style.cssText='position:absolute;left:-9999px;top:-9999px;width:10px;height:10px;';
+      function finish(v){ if(done) return; done=true; try{ f.parentNode&&f.parentNode.removeChild(f); }catch(e){} resolve(v); }
+      var t=setTimeout(function(){ finish({ok:false,reason:'timeout'}); }, 2600);
+      f.onload=function(){ setTimeout(function(){ clearTimeout(t); var txt=''; try{ txt=(f.contentDocument&&f.contentDocument.documentElement&&f.contentDocument.documentElement.textContent)||''; }catch(e){ txt='ERR:'+e; } finish({ok:/OK-CONTROL-1222/.test(txt), text:String(txt).replace(/\s+/g,' ').trim().slice(0,120)}); },60); };
+      f.onerror=function(){ clearTimeout(t); finish({ok:false,reason:'iframe_error'}); };
+      f.src='cases/control/control.xml?ts='+Date.now();
+      document.body.appendChild(f);
+    });
+  }
+  send('trigger_loaded', { case: caseId, href: location.href });
+  document.getElementById('box').textContent = '先做 XSLT 安全对照…';
+  (async function(){
+    var ctrl = await controlCheck();
+    if (!ctrl.ok) set('control_fail', caseId); else del('control_fail');
+    send('control', { case: caseId, ok: ctrl.ok, text: ctrl.text || k(ctrl) });
+    document.getElementById('box').textContent = '对照 ' + (ctrl.ok ? '通过' : '失败/未知') + '，正在加载触发用例…';
+    var frames = document.getElementById('frames');
+    C.files.forEach(function(src){
+      var f = document.createElement('iframe');
+      f.src = src + '?ts=' + Date.now();
+      frames.appendChild(f);
+    });
+    var started = Date.now();
+    send('trigger', { case: caseId, files: C.files, control: ctrl });
+    setTimeout(function(){
+      set('survived_case', caseId);
+      send('survived', { case: caseId, ms: Date.now() - started });
+      document.getElementById('box').textContent = '已存活 5.5 秒，没有崩溃。正在返回测试台…';
+      setTimeout(function(){ location.replace('index.html?resume=' + Date.now()); }, 700);
+    }, 5500);
+  })();
+  function k(o){ return JSON.stringify(o); }
+})();
+</script>
+</body>
+</html>

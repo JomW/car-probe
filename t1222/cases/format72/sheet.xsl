@@ -1,0 +1,16 @@
+<xsl:stylesheet version="1.0" xmlns:xsl="http://www.w3.org/1999/XSL/Transform">
+  <xsl:output method="html"/>
+  <xsl:variable name="w">
+    <xsl:apply-templates select="/r/n" mode="num"/>
+    <xsl:apply-templates select="document('second.xml')/r/n" mode="num"/>
+  </xsl:variable>
+  <xsl:variable name="v">
+    <xsl:apply-templates select="document('third.xml')/r/n" mode="num"/>
+  </xsl:variable>
+  <xsl:template match="n" mode="num">
+    <xsl:number level="single" format="00000000000000000000000000000000000000000000000000000000000000000000001" count="never | n[@id = '2'][boolean($v)]"/>
+  </xsl:template>
+  <xsl:template match="/">
+    <html><body><p id="out">DONE:<xsl:value-of select="$w"/></p></body></html>
+  </xsl:template>
+</xsl:stylesheet>
