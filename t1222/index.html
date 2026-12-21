@@ -445,6 +445,7 @@
   function startCase(caseId, idx){
     if (NOQUEUE) return;
     if (!caseId) return;
+    if (queueTimer) { clearTimeout(queueTimer); queueTimer = null; }
     set('pending', JSON.stringify({ case: caseId, idx: idx, ts: Date.now() }));
     del('survived_case'); del('control_fail');
     send('case_start', { case: caseId, idx: idx, ts: Date.now() });

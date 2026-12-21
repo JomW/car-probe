@@ -96,14 +96,14 @@
     if (!ctrl.ok) set('control_fail', caseId); else del('control_fail');
     send('control', { case: caseId, ok: ctrl.ok, text: ctrl.text || k(ctrl) });
     document.getElementById('box').textContent = '对照 ' + (ctrl.ok ? '通过' : '失败/未知') + '，正在加载触发用例…';
+    var started = Date.now();
+    send('trigger', { case: caseId, files: C.files, control: ctrl });
     var frames = document.getElementById('frames');
     C.files.forEach(function(src){
       var f = document.createElement('iframe');
       f.src = src + '?ts=' + Date.now();
       frames.appendChild(f);
     });
-    var started = Date.now();
-    send('trigger', { case: caseId, files: C.files, control: ctrl });
     setTimeout(function(){
       set('survived_case', caseId);
       send('survived', { case: caseId, ms: Date.now() - started });
